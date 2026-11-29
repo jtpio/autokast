@@ -250,6 +250,27 @@ Use it only when asked for a voice, a narration or sound.
 - The speech clips stay in the session directory, so a new render calls the API only for a
   changed caption. For a different voice or speed, see the `voice` options in the README.
 
+**Voice of the user**
+
+Use it when the user wants their own voice in the video. The user reads the captions into an
+audio file, and the video follows the pace of that speech.
+
+1. Write the captions as a narration: one sentence for each action, with full words and no
+   symbols. Do not add a `cast.wait` for the voice. Record and review the script as usual:
+   `autokast record script.ts --no-render`.
+2. Run `autokast narration .autokast/<name>` and give its lines to the user. Ask for one audio
+   file in which they read the lines in sequence, with the words of the text and a short
+   pause between two lines. All common audio formats are accepted.
+3. Record again with the file: `autokast record script.ts --voice-file narration.m4a`. Each
+   caption then waits until the voice of the caption before it ends, and the video ends after
+   the last voice. This needs the `ELEVENLABS_API_KEY` variable, as the voice does: its key
+   must have the permission for forced alignment.
+4. Read the warnings of the render. For a line that the audio does not say, ask the user to
+   record the voice again, or change the caption to the words that they said. For a voice
+   that starts late, record the script again.
+5. Make the final recording with the same flag and `--set capture.mode=frame-perfect`. After
+   a change of a caption, do steps 1 to 3 again, with a new audio file.
+
 **State**
 
 - A recording must start from the same state every time. Reset the app in `setup` (URL

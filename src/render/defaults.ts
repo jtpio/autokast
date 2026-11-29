@@ -77,7 +77,7 @@ export interface ResolvedOptions {
     fontFamily: string;
     highlight: string;
   };
-  voice: { enabled: boolean; voiceId: string; model: string; speed: number };
+  voice: { enabled: boolean; voiceId: string; model: string; speed: number; file?: string };
   spotlight: { enabled: boolean };
   keystrokes: {
     show: 'none' | 'shortcuts';
@@ -159,6 +159,7 @@ export const DEFAULTS = {
     voiceId: 'TX3LPaxmHKxFdv7VOQHJ',
     model: 'eleven_multilingual_v2',
     speed: 1,
+    file: undefined as string | undefined,
   },
   spotlight: { enabled: true },
   keystrokes: {
@@ -272,6 +273,8 @@ export function resolveOptions(
   const shadow = merged.frame.shadow;
   const start = Math.max(0, merged.range?.start ?? 0);
   const end = Math.min(outputDuration, merged.range?.end ?? outputDuration);
+  // A voice file turns the voice on, unless an option sets `voice.enabled`.
+  const voiceEnabled = options?.voice?.enabled ?? session.render?.voice?.enabled;
   return {
     output,
     format,
@@ -294,7 +297,7 @@ export function resolveOptions(
       ...(captions as ResolvedOptions['captions']),
       fontSize: captions.fontSize ?? CAPTION_FONT_SIZE[captions.style],
     },
-    voice: merged.voice,
+    voice: { ...merged.voice, enabled: voiceEnabled ?? Boolean(merged.voice.file) },
     spotlight: merged.spotlight,
     keystrokes: merged.keystrokes as ResolvedOptions['keystrokes'],
     encode,

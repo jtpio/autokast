@@ -20,6 +20,7 @@ import { buildScene, frameInput, frameInputs, restFrameIndices, type Scene } fro
 import { sharpnessWarning } from './sharpness.ts';
 import { FrameSource, RestFrames, upcomingFrames } from './source.ts';
 import { frameIndexAt, sessionTimeMap } from './timeline.ts';
+import { loadNarration, narrationLines } from './narration.ts';
 import { loadSpeech, VOICE_DIR, voiceTrack } from './voice.ts';
 
 export { BACKGROUND_PRESETS, RENDER_PRESETS };
@@ -40,7 +41,8 @@ export function toOutputTime(session: Session, recordTime: number): number {
 
 /**
  * Builds the scene. When the options ask for the voice, the scene has the speech of the
- * captions, which this function gets first. A GIF has no sound, so it gets no voice.
+ * captions, which this function gets first: from the voice file, or else from the
+ * ElevenLabs voice. A GIF has no sound, so it gets no voice.
  */
 async function buildVoicedScene(
   sessionDir: string,
@@ -48,15 +50,24 @@ async function buildVoicedScene(
   options?: RenderOptions,
   extraTime?: number,
 ): Promise<Scene> {
-  const { voice, format } = resolveOptions(
-    session,
-    options,
-    BACKGROUND_PRESETS,
-    outputDuration(session),
-  );
+  const resolved = resolveOptions(session, options, BACKGROUND_PRESETS, outputDuration(session));
+  const { voice, format } = resolved;
   if (!voice.enabled || format === 'gif') return buildScene(session, options, extraTime);
+  const dir = path.join(sessionDir, VOICE_DIR);
+  if (voice.file) {
+    const lines = narrationLines(session);
+    const { speech, warnings } = await loadNarration(dir, voice.file, lines, ffmpegPath(resolved));
+    const scene = buildScene(session, options, extraTime, speech);
+    const pace = scene.voiceWarnings.length
+      ? [
+          'The recording does not have the pace of the voice file: record the script again ' +
+            'with voice.file.',
+        ]
+      : [];
+    return { ...scene, voiceWarnings: [...warnings, ...scene.voiceWarnings, ...pace] };
+  }
   const texts = session.events.flatMap((event) => (event.type === 'caption' ? [event.text] : []));
-  const speech = await loadSpeech(path.join(sessionDir, VOICE_DIR), texts, voice);
+  const speech = await loadSpeech(dir, texts, voice);
   return buildScene(session, options, extraTime, speech);
 }
 

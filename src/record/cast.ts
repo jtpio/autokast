@@ -1,4 +1,12 @@
 import type { Locator, Page } from 'playwright';
+import {
+  speechReader,
+  VOICE_GAP,
+  VOICE_HOLD,
+  VOICE_LEAD,
+  type Speech,
+  type SpeechClip,
+} from '../render/voice.ts';
 import type {
   CaptionOptions,
   Cast,
@@ -63,6 +71,10 @@ export interface DirectorContext {
   timeline: Timeline;
   pace: Pace;
   cursorStyle: CursorStyleProbe;
+  /**
+   * The speech of the captions, when its length is known before the recording.
+   */
+  speech?: Speech;
 }
 
 function isPoint(target: Target): target is Point | Rect {
@@ -168,6 +180,20 @@ export class Director implements Cast {
   private readonly failures = new WeakMap<object, CallFailure>();
   private position: Point;
   private region?: 'cut' | 'speed';
+  /**
+   * Start and playback rate of the region that is open.
+   */
+  private regionStart = 0;
+  private regionRate = 1;
+  /**
+   * Record time that the cuts and the speed changes took out of the video.
+   */
+  private removed = 0;
+  private readonly clipOf?: (text: string) => SpeechClip | undefined;
+  /**
+   * Output time at which the voice of the last caption ends.
+   */
+  private voiceEnd = 0;
 
   constructor(context: DirectorContext) {
     this.page = context.page;
@@ -180,6 +206,15 @@ export class Director implements Cast {
     this.position = { ...context.options.cursor.start };
     this.motionRandom = createRandom(context.options.seed);
     this.typingRandom = createRandom(context.options.seed ^ 0x9e3779b9);
+    this.clipOf = context.speech && speechReader(context.speech);
+  }
+
+  /**
+   * Time for which the video must continue after the last call, so that the voice of
+   * the last caption ends in it. 0 without a voice.
+   */
+  voiceTail(): number {
+    return this.voiceEnd > 0 ? Math.max(0, this.voiceEnd + VOICE_HOLD - this.outputNow()) : 0;
   }
 
   /**
@@ -424,7 +459,12 @@ export class Director implements Cast {
           `cast.speed(rate, fn) needs a rate above 0 (4 plays 4x faster), got ${rate}.`,
         );
       }
-      return this.inRegion('speed', fn, (t, end) => this.push({ type: 'speed', t, end, rate }));
+      return this.inRegion(
+        'speed',
+        fn,
+        (t, end) => this.push({ type: 'speed', t, end, rate }),
+        rate,
+      );
     });
   }
 
@@ -469,6 +509,11 @@ export class Director implements Cast {
       const duration =
         options.duration ?? CAST_DEFAULTS.captionBase + CAST_DEFAULTS.captionPerChar * text.length;
       const { highlight } = options;
+      const clip = this.clipOf?.(text);
+      if (clip && !this.region) {
+        // A voice starts when the voice of the caption before it is at its end.
+        await this.pace.sleep(this.voiceEnd + VOICE_GAP - VOICE_LEAD - this.outputNow());
+      }
       this.push({
         type: 'caption',
         t: this.timeline.now(),
@@ -476,6 +521,9 @@ export class Director implements Cast {
         text,
         ...(highlight ? { highlight } : {}),
       });
+      if (clip) {
+        this.voiceEnd = this.outputNow() + VOICE_LEAD + clip.duration;
+      }
       if (options.wait) {
         await this.pace.sleep(duration);
       }
@@ -523,10 +571,23 @@ export class Director implements Cast {
     this.timeline.push(withoutUndefined(event));
   }
 
+  /**
+   * Output time of this moment: the record time without the cuts, at the playback rate
+   * of the speed changes.
+   */
+  private outputNow(): number {
+    const now = this.timeline.now();
+    if (!this.region) {
+      return now - this.removed;
+    }
+    return this.regionStart - this.removed + (now - this.regionStart) / this.regionRate;
+  }
+
   private async inRegion<T>(
     kind: 'cut' | 'speed',
     fn: () => Promise<T>,
     done: (t: number, end: number) => void,
+    rate = Infinity,
   ): Promise<T> {
     if (this.region) {
       throw new Error(
@@ -536,6 +597,8 @@ export class Director implements Cast {
     }
     this.region = kind;
     const t = this.timeline.now();
+    this.regionStart = t;
+    this.regionRate = rate;
     if (kind === 'cut') {
       await this.pace.capture(false);
     }
@@ -544,6 +607,7 @@ export class Director implements Cast {
     } finally {
       const end = kind === 'cut' ? await this.pace.capture(true) : this.timeline.now();
       this.region = undefined;
+      this.removed += (end - t) * (1 - 1 / rate);
       done(t, end);
     }
   }

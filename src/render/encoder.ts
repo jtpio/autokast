@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import type { Size } from '../types.ts';
+import type { EncodeOptions, Size } from '../types.ts';
 import type { ResolvedOptions } from './defaults.ts';
 
 const X264: Record<string, { preset: string; crf: number }> = {
@@ -36,8 +36,8 @@ const FRAME_TAGS = 'setparams=colorspace=bt709:color_primaries=bt709:color_trc=b
 /**
  * The ffmpeg binary: `encode.ffmpegPath`, then `AUTOKAST_FFMPEG`, then `ffmpeg` on PATH.
  */
-export function ffmpegPath(options: ResolvedOptions): string {
-  return options.encode.ffmpegPath || process.env.AUTOKAST_FFMPEG || 'ffmpeg';
+export function ffmpegPath(options: { encode?: EncodeOptions }): string {
+  return options.encode?.ffmpegPath || process.env.AUTOKAST_FFMPEG || 'ffmpeg';
 }
 
 /**

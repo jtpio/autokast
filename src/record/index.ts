@@ -1,12 +1,16 @@
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
+import { ffmpegPath } from '../render/encoder.ts';
 import { render } from '../render/index.ts';
-import { saveSession, SESSION_FILE } from '../session.ts';
+import { loadNarration, narrationLines } from '../render/narration.ts';
+import { VOICE_DIR, type Speech } from '../render/voice.ts';
+import { loadSession, saveSession, SESSION_FILE } from '../session.ts';
 import type {
   Cast,
   RecordedSession,
   RecordOptions,
+  RenderOptions,
   ScreencastDefinition,
   Session,
   SetupContext,
@@ -35,6 +39,29 @@ async function prepareSessionDir(dir: string): Promise<void> {
       rm(path.join(dir, name), { recursive: true, force: true }),
     ),
   );
+}
+
+/**
+ * The speech of the voice file of the render options, which gives each caption the time
+ * of its speech. The captions come from the recording before this one, because the
+ * script did not run yet.
+ */
+async function voiceFileSpeech(dir: string, options?: RenderOptions): Promise<Speech | undefined> {
+  const { voice, encode } = options ?? {};
+  if (!voice?.file || voice.enabled === false) {
+    return undefined;
+  }
+  const before = await loadSession(dir).catch(() => undefined);
+  if (!before) {
+    throw new Error(
+      `The voice.file option needs the captions of the script, from a recording before this ` +
+        `one. Record the script one time without voice.file, then record again with it.`,
+    );
+  }
+  const lines = narrationLines(before);
+  const voiceDir = path.join(dir, VOICE_DIR);
+  const { speech } = await loadNarration(voiceDir, voice.file, lines, ffmpegPath({ encode }));
+  return speech;
 }
 
 /**
@@ -174,6 +201,7 @@ export async function record(
   }
   const dir = opts.sessionDir;
   const createdAt = new Date().toISOString();
+  const speech = await voiceFileSpeech(dir, opts.render);
   await prepareSessionDir(dir);
   const browser = await launch(opts);
   let pump: FramePump | undefined;
@@ -266,12 +294,12 @@ export async function record(
       timeline.push({ type: 'url', t: pace.now(), url: address });
     });
 
-    const director = new Director({ page, options: opts, timeline, pace, cursorStyle });
+    const director = new Director({ page, options: opts, timeline, pace, cursorStyle, speech });
     let failed: Error | undefined;
     try {
       await pace.sleep(opts.pacing.startDelay);
       await run(director);
-      await pace.sleep(opts.pacing.endDelay);
+      await pace.sleep(Math.max(opts.pacing.endDelay, director.voiceTail()));
     } catch (error) {
       const call = director.failureOf(error);
       const headline = call

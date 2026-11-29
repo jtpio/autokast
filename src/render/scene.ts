@@ -46,7 +46,7 @@ import {
   subtitleZone,
   type SubtitleCue,
 } from './subtitles.ts';
-import { planVoice, type SpeechClip, type VoiceCue } from './voice.ts';
+import { planVoice, type Speech, type VoiceCue } from './voice.ts';
 import {
   frameIndexAt,
   frameTimes,
@@ -121,7 +121,7 @@ export function buildScene(
   session: Session,
   options?: RenderOptions,
   extraTime?: number,
-  speech?: Map<string, SpeechClip>,
+  speech?: Speech,
 ): Scene {
   const map = sessionTimeMap(session);
   const resolved = resolveOptions(session, options, BACKGROUND_PRESETS, map.duration);

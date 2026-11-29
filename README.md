@@ -140,6 +140,7 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
 - **Vertical videos.** `--vertical` records and renders for a phone screen, and captions can
   show as animated subtitles.
 - **Voice.** `--voice` adds a voice that says the captions, in sync with the subtitles.
+  `--voice-file` uses a recording of your own voice, and the video follows its pace.
 - **Frame-perfect capture.** `--set capture.mode=frame-perfect` controls the page clock, so
   page motion is exact at 60 fps on any machine. Use it for the final recording.
 - **Made for agents.** `autokast inspect` prints the timeline and writes a contact sheet, so an
@@ -154,6 +155,7 @@ autokast record <script>           # record, then render
 autokast render <session>          # render a recording again, with other options
 autokast frame <session> --at 12   # one still frame
 autokast inspect <session|video>   # timeline and contact sheet
+autokast narration <session>       # the captions as lines to read, for a voice file
 ```
 
 A recording is stored as a session in `.autokast/<name>`. The look is decided at render time,
@@ -182,6 +184,7 @@ and `render`.
 | `--background <b>`  | A backdrop name, an image file or a CSS color                                             |
 | `--padding <n>`     | Space around the window: a fraction of the short side when below 1, pixels otherwise      |
 | `--voice`           | A voice says the captions (needs `ELEVENLABS_API_KEY`)                                    |
+| `--voice-file <f>`  | Your voice says the captions, from an audio file: see [Your own voice](#your-own-voice)   |
 | `--range <a:b>`     | Renders only this part of the video, in seconds. One side can be empty: `5:` or `:10`     |
 | `--preview`         | Fast render: half the size, 30 fps, `draft` quality                                       |
 | `--set <key=value>` | Sets one option by its path. You can repeat it                                            |
@@ -311,6 +314,40 @@ Each speech clip is made one time and kept in the session directory (`.autokast/
 so the next render of the same captions does not call the API. A voice does not start before
 the voice of the caption before it ends, and the render prints a warning when a caption has
 too little time for its voice. A GIF has no sound.
+
+### Your own voice
+
+`--voice-file` uses a recording of your voice in the place of the ElevenLabs voice. You read
+the captions of the script, and the video follows the pace of your speech.
+
+```sh
+autokast record new-task.ts --no-render
+autokast narration .autokast/new-task
+autokast record new-task.ts --voice-file narration.m4a -o new-task.mp4
+```
+
+1. Record the script one time. `autokast narration` then prints its captions as numbered
+   lines, and `-o` writes them to a text file.
+2. Read the lines into one audio file, in sequence and with the words of the text. A short
+   pause between two lines is sufficient. All common audio formats are accepted.
+3. Record again with `--voice-file`. Each caption now waits until the voice of the caption
+   before it ends, and the video ends after the last voice. The script needs no `cast.wait`
+   for the voice.
+
+autokast sends the audio and the text of the captions to the forced alignment of the
+ElevenLabs API, which gives the time of each word. This needs the `ELEVENLABS_API_KEY`
+variable, with a key that has the permission for forced alignment. Each line becomes one
+speech clip. All the clips have the same loudness, and the pauses and breaths between two
+lines are not in the video. With the `subtitles` caption style, the highlight follows your
+words.
+
+In a script, set `render: { voice: { file: 'narration.m4a' } }`. The path is relative to the
+working directory. The clips stay in the session directory, so a recording or a render with
+the same voice file and the same captions makes no request. A caption inside `cast.cut` or
+`cast.speed` does not wait.
+
+The render prints a warning for a line that the audio does not say, and for a recording that
+does not have the pace of the voice. After a change of a caption, do the three steps again.
 
 ## Options
 
@@ -484,12 +521,13 @@ then over the page.
 
 #### Voice
 
-| Option          | Default                  | Meaning                                                          |
-| --------------- | ------------------------ | ---------------------------------------------------------------- |
-| `voice.enabled` | `false`                  | `true` adds a voice that says the captions: see [Voice](#voice). |
-| `voice.voiceId` | `TX3LPaxmHKxFdv7VOQHJ`   | Id of the ElevenLabs voice. The default is Liam.                 |
-| `voice.model`   | `eleven_multilingual_v2` | Id of the ElevenLabs model.                                      |
-| `voice.speed`   | `1`                      | Speed of the speech. 1 is the speed of the voice.                |
+| Option          | Default                  | Meaning                                                                                    |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `voice.enabled` | `false`                  | `true` adds a voice that says the captions: see [Voice](#voice).                           |
+| `voice.file`    | none                     | An audio file of your voice: see [Your own voice](#your-own-voice). It turns the voice on. |
+| `voice.voiceId` | `TX3LPaxmHKxFdv7VOQHJ`   | Id of the ElevenLabs voice. The default is Liam.                                           |
+| `voice.model`   | `eleven_multilingual_v2` | Id of the ElevenLabs model.                                                                |
+| `voice.speed`   | `1`                      | Speed of the speech. 1 is the speed of the voice.                                          |
 
 #### Encoding
 

@@ -19,7 +19,7 @@ import {
   type SpeechClip,
 } from '../../src/render/voice.ts';
 import type { CaptionEvent, Session } from '../../src/types.ts';
-import { createFixture } from './fixture.ts';
+import { createFixture, tone } from './fixture.ts';
 
 let dir: string;
 let session: Session;
@@ -52,31 +52,6 @@ const clip = (duration: number, ...words: [number, number][]): SpeechClip => ({
   duration,
   words: words.map(([start, end]) => ({ start, end })),
 });
-
-/**
- * One second of a 440 Hz tone, as a WAV file: ffmpeg reads it whatever its file name.
- */
-function tone(): Buffer {
-  const rate = 8000;
-  const data = Buffer.alloc(rate * 2);
-  for (let i = 0; i < rate; i++) {
-    data.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / rate)), i * 2);
-  }
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(rate, 24);
-  header.writeUInt32LE(rate * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
-}
 
 /**
  * Replaces `fetch` with an API that says each character in 0.1 s, and records the calls.

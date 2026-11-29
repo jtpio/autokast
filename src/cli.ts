@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { contactSheet, describeSession } from './inspect.ts';
 import { recordScreencast } from './record/index.ts';
 import { render, renderFrame } from './render/index.ts';
+import { narrationLines } from './render/narration.ts';
 import { loadSession } from './session.ts';
 import type { PresetName, RenderOptions, ScreencastDefinition, Size } from './types.ts';
 
@@ -16,9 +17,11 @@ Usage:
   autokast render <session> [options]    Render a recorded session again
   autokast frame <session> --at <sec>    Render one still frame (PNG)
   autokast inspect <session|video>       Print the timeline and write a contact sheet
+  autokast narration <session>           Print the captions as lines to read for a voice file
 
 Common options:
-  -o, --out <file>        Output file (.mp4, .webm, .gif; .png for frame and inspect)
+  -o, --out <file>        Output file (.mp4, .webm, .gif; .png for frame and inspect;
+                          a text file for narration)
       --config <file>     JSON file with render options
       --set <key=value>   Set one option by path, e.g. --set zoom.maxScale=2.5 (repeatable)
       --preset <name>     Render preset: plain, focus or showcase (other options override it)
@@ -27,6 +30,8 @@ Common options:
       --vertical          Vertical video: the long side of the size is vertical (1080x1920);
                           record also turns the viewport (720x1280)
       --voice             A voice says the captions (needs ELEVENLABS_API_KEY)
+      --voice-file <file> Your voice says the captions: an audio file in which you read
+                          the lines of "narration" (needs ELEVENLABS_API_KEY)
       --fps <n>           Output frame rate
       --background <b>    Background: a preset name, an image file or a CSS color
       --padding <n>       Space around the window: below 1 a fraction of the short side, else pixels
@@ -106,6 +111,7 @@ function parseFlags(args: string[]) {
       size: { type: 'string' },
       vertical: { type: 'boolean' },
       voice: { type: 'boolean' },
+      'voice-file': { type: 'string' },
       fps: { type: 'string' },
       background: { type: 'string' },
       padding: { type: 'string' },
@@ -143,6 +149,9 @@ async function renderOptions(flags: Flags, sets: string[]): Promise<RenderOption
   }
   if (flags.voice) {
     options.voice = { ...options.voice, enabled: true };
+  }
+  if (flags['voice-file']) {
+    options.voice = { ...options.voice, file: flags['voice-file'] };
   }
   if (flags.fps) {
     options.fps = Number(flags.fps);
@@ -231,6 +240,10 @@ async function commandRecord(positionals: string[], flags: Flags): Promise<void>
   if (flags.vertical) {
     overrides.vertical = true;
   }
+  if (flags['voice-file']) {
+    // The recording needs the voice file too: it gives each caption the time of its speech.
+    setPath(overrides, 'render.voice.file', flags['voice-file']);
+  }
   process.stderr.write(`Recording ${definition.name ?? script}...\n`);
   const recorded = await recordScreencast(definition, overrides);
   const { duration, frames, deviceScaleFactor } = recorded.session;
@@ -311,6 +324,22 @@ async function commandInspect(positionals: string[], flags: Flags): Promise<void
   );
 }
 
+async function commandNarration(positionals: string[], flags: Flags): Promise<void> {
+  const dir = positionals[0];
+  if (!dir) {
+    throw new Error('Usage: autokast narration <session> [-o narration.txt]');
+  }
+  const lines = narrationLines(await loadSession(dir));
+  const text = lines.map((line, i) => `${i + 1}. ${line}\n`).join('\n');
+  if (!flags.out) {
+    process.stdout.write(text);
+    return;
+  }
+  await mkdir(path.dirname(path.resolve(flags.out)), { recursive: true });
+  await writeFile(flags.out, text);
+  console.log(`Narration: ${flags.out} (${lines.length} lines)`);
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -327,6 +356,7 @@ async function main(): Promise<void> {
     render: commandRender,
     frame: commandFrame,
     inspect: commandInspect,
+    narration: commandNarration,
   };
   const run = commands[command];
   if (!run) {

@@ -799,9 +799,16 @@ export interface VoiceOptions {
    * `true` adds a voice that says the captions of the script, made with the ElevenLabs
    * API. The key of the API comes from the `ELEVENLABS_API_KEY` environment variable.
    * With the `subtitles` caption style, the highlight follows the voice. Each speech clip
-   * is made once and kept in the session directory. Default: false.
+   * is made once and kept in the session directory. Default: false, or true with `file`.
    */
   enabled?: boolean;
+  /**
+   * An audio file in which a person reads the captions of the script, in the sequence of
+   * the video. It replaces the ElevenLabs voice: the ElevenLabs API only finds each word
+   * in the audio. The recording then gives each caption the time of its speech. The path
+   * is relative to the working directory. Default: none.
+   */
+  file?: string;
   /**
    * Id of the ElevenLabs voice. Default: `TX3LPaxmHKxFdv7VOQHJ` (Liam), one of the
    * default voices of ElevenLabs. ElevenLabs can remove its default voices: the render
