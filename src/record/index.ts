@@ -302,7 +302,7 @@ export async function record(
     try {
       await pace.sleep(opts.pacing.startDelay);
       await run(director);
-      await pace.sleep(Math.max(opts.pacing.endDelay, director.voiceTail()));
+      await director.rest(Math.max(opts.pacing.endDelay, director.voiceTail()));
     } catch (error) {
       const call = director.failureOf(error);
       const headline = call

@@ -300,6 +300,12 @@ export interface CursorMotionOptions {
    */
   minDuration?: number;
   maxDuration?: number;
+  /**
+   * Moves the cursor as a person does in a live demo: a long move can go a little past
+   * its target and come back, a path is less regular, and the cursor makes small moves
+   * while the video waits. Default: false.
+   */
+  human?: boolean;
 }
 
 export interface TypingOptions {
@@ -462,6 +468,35 @@ export interface ScrollToOptions {
   timeout?: number;
 }
 
+export interface CircleOptions {
+  /**
+   * Number of turns around the target. Default: about 1.3.
+   */
+  turns?: number;
+  /**
+   * Space between the target and the circle, in CSS pixels. Default: 10.
+   */
+  padding?: number;
+  /**
+   * Duration of the circle in milliseconds. Default: computed from its size.
+   */
+  duration?: number;
+  timeout?: number;
+}
+
+export interface UnderlineOptions {
+  /**
+   * Number of passes below the target: 1 goes from left to right, 2 comes back.
+   * Default: 2.
+   */
+  passes?: number;
+  /**
+   * Duration of all the passes in milliseconds. Default: computed from the width.
+   */
+  duration?: number;
+  timeout?: number;
+}
+
 export interface ZoomToOptions {
   /**
    * Magnification of the page relative to the full view: 2 shows the page twice as large.
@@ -544,6 +579,15 @@ export interface Cast {
   dblclick(target: Target, options?: ClickOptions): Promise<void>;
   rightClick(target: Target, options?: ClickOptions): Promise<void>;
   hover(target: Target, options?: MoveOptions & { hold?: number }): Promise<void>;
+  /**
+   * Moves the cursor in a loose circle around the target, as a presenter does to show
+   * an element while they talk about it.
+   */
+  circle(target: Target, options?: CircleOptions): Promise<void>;
+  /**
+   * Moves the cursor back and forth below the target, to show a line of text or a row.
+   */
+  underline(target: Target, options?: UnderlineOptions): Promise<void>;
   drag(from: Target, to: Target, options?: DragOptions): Promise<void>;
   /**
    * Clicks a native `<select>` and chooses options by value or label. The list does not

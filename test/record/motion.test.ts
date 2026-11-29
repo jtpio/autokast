@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  circlePath,
   cursorPath,
   easeInOutCubic,
+  humanMove,
   moveDuration,
   moveEase,
   scrollDuration,
   typingDelay,
+  underlinePath,
 } from '../../src/record/motion.ts';
 import { createRandom } from '../../src/record/random.ts';
 
@@ -121,6 +124,135 @@ describe('cursorPath', () => {
     const path = cursorPath(from, from, 0.2, createRandom(1));
     assert.deepEqual(path(0.5), from);
     assert.deepEqual(path(1), from);
+  });
+});
+
+describe('humanMove', () => {
+  const from = { x: 100, y: 500 };
+  const to = { x: 900, y: 200 };
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const fromStart = (p: { x: number; y: number }) => Math.hypot(p.x - from.x, p.y - from.y);
+
+  it('starts and ends exactly on the points, with the same path for the same seed', () => {
+    for (let seed = 0; seed < 50; seed++) {
+      const { path } = humanMove(from, to, 0.2, createRandom(seed));
+      assert.deepEqual(path(0), from);
+      assert.deepEqual(path(1), to);
+    }
+    const a = humanMove(from, to, 0.2, createRandom(7));
+    const b = humanMove(from, to, 0.2, createRandom(7));
+    assert.deepEqual(a.path(0.4), b.path(0.4));
+    assert.equal(a.stretch, b.stretch);
+  });
+
+  it('goes a little past the target of a long move and comes back, for some moves', () => {
+    let past = 0;
+    for (let seed = 0; seed < 100; seed++) {
+      const { path, stretch } = humanMove(from, to, 0.2, createRandom(seed));
+      let far = 0;
+      for (let i = 0; i <= 200; i++) far = Math.max(far, fromStart(path(i / 200)));
+      const over = far - length;
+      assert.ok(over < 30, `seed ${seed}: ${over} px past the target`);
+      if (over > 4) {
+        past++;
+        assert.ok(stretch > 1.15, 'a move with a correction takes longer');
+      }
+    }
+    assert.ok(past > 35 && past < 85, `${past} of 100 moves go past the target`);
+  });
+
+  it('does not go past the target of a short move', () => {
+    const near = { x: from.x + 90, y: from.y + 20 };
+    for (let seed = 0; seed < 50; seed++) {
+      const { path, stretch } = humanMove(from, near, 0.2, createRandom(seed));
+      for (let i = 0; i <= 100; i++) {
+        assert.ok(fromStart(path(i / 100)) < fromStart(near) + 3);
+      }
+      assert.ok(stretch < 1.15);
+    }
+  });
+
+  it('stays inside the bounds, and handles a zero-length move', () => {
+    const bounds = { width: 1280, height: 720 };
+    for (let seed = 0; seed < 100; seed++) {
+      const { path } = humanMove({ x: 5, y: 5 }, { x: 1275, y: 3 }, 1, createRandom(seed), bounds);
+      for (let i = 0; i <= 100; i++) {
+        const p = path(i / 100);
+        assert.ok(p.x >= 0 && p.x <= 1280 && p.y >= 0 && p.y <= 720);
+      }
+    }
+    assert.deepEqual(humanMove(from, from, 0.2, createRandom(1)).path(0.5), from);
+  });
+});
+
+describe('circlePath', () => {
+  const turned = (
+    path: (s: number) => { x: number; y: number },
+    center: { x: number; y: number },
+  ) => {
+    let total = 0;
+    let before = Math.atan2(path(0).y - center.y, path(0).x - center.x);
+    for (let i = 1; i <= 400; i++) {
+      const p = path(i / 400);
+      const angle = Math.atan2(p.y - center.y, p.x - center.x);
+      let step = angle - before;
+      if (step > Math.PI) step -= 2 * Math.PI;
+      if (step < -Math.PI) step += 2 * Math.PI;
+      total += step;
+      before = angle;
+    }
+    return Math.abs(total) / (2 * Math.PI);
+  };
+
+  it('goes around a small target, outside it', () => {
+    const box = { x: 400, y: 300, width: 80, height: 30 };
+    const center = { x: 440, y: 315 };
+    for (let seed = 0; seed < 30; seed++) {
+      const { path, duration } = circlePath(box, 1.3, 10, createRandom(seed));
+      // The angle on a flat ellipse is not the angle of its circle: the limit is wide.
+      assert.ok(Math.abs(turned(path, center) - 1.3) < 0.25, 'the number of turns');
+      for (let i = 0; i <= 100; i++) {
+        const p = path(i / 100);
+        const inside =
+          p.x > box.x && p.x < box.x + box.width && p.y > box.y && p.y < box.y + box.height;
+        assert.ok(!inside, `seed ${seed}: the circle crosses the target`);
+        assert.ok(Math.hypot(p.x - center.x, p.y - center.y) < 85);
+      }
+      assert.ok(duration >= 700 && duration <= 2600);
+    }
+  });
+
+  it('stays inside a large target', () => {
+    const box = { x: 100, y: 100, width: 600, height: 400 };
+    const { path } = circlePath(box, 1.3, 10, createRandom(3));
+    for (let i = 0; i <= 100; i++) {
+      const p = path(i / 100);
+      assert.ok(p.x > 100 && p.x < 700 && p.y > 100 && p.y < 500);
+    }
+    assert.ok(Math.abs(turned(path, { x: 400, y: 300 }) - 1.3) < 0.1);
+  });
+});
+
+describe('underlinePath', () => {
+  const box = { x: 200, y: 300, width: 300, height: 20 };
+
+  it('goes below the target from left to right, then back', () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const { path, duration } = underlinePath(box, 2, createRandom(seed));
+      assert.ok(Math.abs(path(0).x - 202) < 1e-9);
+      assert.ok(path(0.5).x > 490, 'the end of the first pass is at the right');
+      assert.ok(path(1).x > 220 && path(1).x < 260, 'the pass back stops before the start');
+      for (let i = 0; i <= 100; i++) {
+        const p = path(i / 100);
+        assert.ok(p.y > 321 && p.y < 329, `seed ${seed}: y ${p.y}`);
+      }
+      assert.equal(duration, 2 * (260 + 1.5 * 296));
+    }
+  });
+
+  it('makes one pass when asked', () => {
+    const { path } = underlinePath(box, 1, createRandom(1));
+    assert.ok(path(1).x > 490);
   });
 });
 
