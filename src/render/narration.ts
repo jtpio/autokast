@@ -81,6 +81,14 @@ export function narrationLines(session: Session): string[] {
 }
 
 /**
+ * The lines of the clips that an earlier alignment saved in `dir`, if there is one.
+ */
+export async function savedLines(dir: string): Promise<string[] | undefined> {
+  const saved = await readFile(path.join(dir, NARRATION_FILE), 'utf8').then(JSON.parse, () => null);
+  return (saved as Narration | null)?.lines.map((line) => line.text);
+}
+
+/**
  * Finds the part of the audio for each line, from the words of all the lines in
  * sequence. A part has some sound around its words, but none of the line before or
  * after it.

@@ -7,6 +7,7 @@ import { record } from '../../src/record/index.ts';
 import { toOutputTime } from '../../src/render/index.ts';
 import { NARRATION_FILE } from '../../src/render/narration.ts';
 import { VOICE_DIR, VOICE_GAP, VOICE_HOLD, VOICE_LEAD } from '../../src/render/voice.ts';
+import { saveSession, SESSION_FILE } from '../../src/session.ts';
 import type { Cast, Session } from '../../src/types.ts';
 import { serve, type TestServer } from './helpers.ts';
 
@@ -91,6 +92,17 @@ it('gives each caption the time of its speech in a voice file', async () => {
   const voiceEnd = third + VOICE_LEAD + SPEECH[2];
   assert.ok(end >= voiceEnd + VOICE_HOLD - 20, `the video ends after the last voice: ${end} ms`);
   assert.ok(end < voiceEnd + VOICE_HOLD + 250);
+
+  // A recording that stopped early: no session, then a session with the first caption only.
+  await rm(path.join(sessionDir, SESSION_FILE));
+  const again = await record({ ...options, render: { voice } }, run);
+  const times = captionTimes(again.session);
+  assert.ok(times[1] - times[0] >= SPEECH[0] + pause, 'the lines of the clips give the pace');
+  const events = again.session.events.filter((event) => event.type !== 'caption');
+  const [opening] = again.session.events.filter((event) => event.type === 'caption');
+  await saveSession(sessionDir, { ...again.session, events: [...events, opening] });
+  const after = captionTimes((await record({ ...options, render: { voice } }, run)).session);
+  assert.ok(after[2] - after[1] >= SPEECH[1] + pause, 'also after a recording with one caption');
 
   const silent = await record({ ...options, render: { voice: { ...voice, enabled: false } } }, run);
   const [one, two] = captionTimes(silent.session);

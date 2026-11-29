@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { ffmpegPath } from '../render/encoder.ts';
 import { render } from '../render/index.ts';
-import { loadNarration, narrationLines } from '../render/narration.ts';
+import { loadNarration, narrationLines, savedLines } from '../render/narration.ts';
 import { VOICE_DIR, type Speech } from '../render/voice.ts';
 import { loadSession, saveSession, SESSION_FILE } from '../session.ts';
 import type {
@@ -44,22 +44,25 @@ async function prepareSessionDir(dir: string): Promise<void> {
 /**
  * The speech of the voice file of the render options, which gives each caption the time
  * of its speech. The captions come from the recording before this one, because the
- * script did not run yet.
+ * script did not run yet. A recording that stopped early has no captions, or only the
+ * first ones: the lines of the clips of an earlier alignment are then the full list.
  */
 async function voiceFileSpeech(dir: string, options?: RenderOptions): Promise<Speech | undefined> {
   const { voice, encode } = options ?? {};
   if (!voice?.file || voice.enabled === false) {
     return undefined;
   }
-  const before = await loadSession(dir).catch(() => undefined);
-  if (!before) {
+  const voiceDir = path.join(dir, VOICE_DIR);
+  const before = await loadSession(dir).then(narrationLines, () => undefined);
+  const saved = await savedLines(voiceDir);
+  const early = !before || before.every((line, i) => line === saved?.[i]);
+  const lines = saved && early ? saved : before;
+  if (!lines) {
     throw new Error(
       `The voice.file option needs the captions of the script, from a recording before this ` +
         `one. Record the script one time without voice.file, then record again with it.`,
     );
   }
-  const lines = narrationLines(before);
-  const voiceDir = path.join(dir, VOICE_DIR);
   const { speech } = await loadNarration(voiceDir, voice.file, lines, ffmpegPath({ encode }));
   return speech;
 }
