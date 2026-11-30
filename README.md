@@ -16,17 +16,17 @@ It works with anything that opens in a browser.
 
 <table>
   <tr>
-    <td width="35%" valign="top">
+    <td width="32%" valign="top">
       <video src="https://github.com/user-attachments/assets/26e3d819-ab1f-4816-ada7-fd031e3dde99" width="100%" controls></video>
       <b><a href="examples/jupyterlab-camera.ts">Camera</a>.</b>
       Named zoom levels, a camera that travels with the cursor, and a fixed shot.
     </td>
-    <td width="35%" valign="top">
+    <td width="32%" valign="top">
       <video src="https://github.com/user-attachments/assets/efd14c84-c897-47fc-8802-567cfb163966" width="100%" controls></video>
       <b><a href="examples/orbit-spotlight.ts">Spotlight</a>.</b>
       The page dims around one element, to point at it without a zoom.
     </td>
-    <td width="30%" valign="top" rowspan="2">
+    <td width="36%" valign="top" rowspan="3">
       <video src="https://github.com/user-attachments/assets/9a097413-a7b0-4e89-9a65-83bd021df30d" width="100%" controls></video>
       <b><a href="examples/jupyterlab-vertical.ts">Vertical video</a>.</b>
       A video for a phone screen, with animated subtitles and a voice.
@@ -42,6 +42,14 @@ It works with anything that opens in a browser.
       <video src="https://github.com/user-attachments/assets/95a9e21e-09fd-4348-9a82-94f67d405a46" width="100%" controls></video>
       <b><a href="docs/looks.ts">Looks</a>.</b>
       One recording and four renders: presets, backdrops and window frames.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <!-- Upload the video of examples/orbit-human.ts to GitHub and put its link here. -->
+      <video src="TODO" width="100%" controls></video>
+      <b><a href="examples/orbit-human.ts">Human cursor</a>.</b>
+      The cursor moves as in a live demo, and circles or underlines an element.
     </td>
   </tr>
 </table>
