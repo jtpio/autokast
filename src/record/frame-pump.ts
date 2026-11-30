@@ -84,6 +84,17 @@ interface QueuedInput {
   resolve: (t: number) => void;
 }
 
+/**
+ * The clock of one page: virtual time ticks of the page at virtual time `baseVirtual` of
+ * the pump, and the virtual time of the pump when the page last got a frame.
+ */
+interface PageClock {
+  cdp: CDPSession;
+  base: number;
+  baseVirtual: number;
+  left: number;
+}
+
 interface Waiter {
   frame: number;
   resolve: () => void;
@@ -98,7 +109,15 @@ interface Waiter {
  */
 export class FramePump implements Capture {
   readonly frameMs: number;
-  private readonly cdp: CDPSession;
+  private readonly context: BrowserContext;
+  private cdp: CDPSession;
+  private readonly clocks = new Map<Page, PageClock>();
+  private current?: Page;
+  private next?: { page: Page; done: () => void; fail: (error: unknown) => void };
+  /**
+   * Wall time of the page clock at virtual time 0, in seconds.
+   */
+  private wall = 0;
   private readonly settings: PumpSettings;
   private readonly writer: FrameWriter;
   private frame = -1;
@@ -117,7 +136,15 @@ export class FramePump implements Capture {
   private waiters: Waiter[] = [];
   private error?: unknown;
 
-  private constructor(cdp: CDPSession, dir: string, settings: PumpSettings) {
+  private constructor(
+    context: BrowserContext,
+    page: Page,
+    cdp: CDPSession,
+    dir: string,
+    settings: PumpSettings,
+  ) {
+    this.context = context;
+    this.current = page;
     this.cdp = cdp;
     this.settings = settings;
     this.frameMs = 1000 / settings.fps;
@@ -131,7 +158,7 @@ export class FramePump implements Capture {
     settings: PumpSettings,
   ): Promise<FramePump> {
     await mkdir(path.join(dir, FRAMES_DIR), { recursive: true });
-    return new FramePump(await context.newCDPSession(page), dir, settings);
+    return new FramePump(context, page, await context.newCDPSession(page), dir, settings);
   }
 
   get frames(): FrameRef[] {
@@ -173,14 +200,55 @@ export class FramePump implements Capture {
     await this.freeLoop;
     // Page time runs slower than real time: with a lead, server time stamps made during
     // the recording stay in the page's past.
+    this.wall = (Date.now() + this.settings.clockLead) / 1000;
     const { virtualTimeTicksBase } = await this.cdp.send('Emulation.setVirtualTimePolicy', {
       policy: 'pause',
-      initialVirtualTime: (Date.now() + this.settings.clockLead) / 1000,
+      initialVirtualTime: this.wall,
     });
     this.base = virtualTimeTicksBase;
     this.running = true;
     this.loop = this.run().catch((error: unknown) => this.fail(error));
     await this.waitFrame(0);
+  }
+
+  /**
+   * Sends the frames to `page` from the next frame on. The page that had them stops: its
+   * clock waits until it gets frames again.
+   */
+  follow(page: Page): Promise<void> {
+    if (this.error) {
+      return Promise.reject(this.error);
+    }
+    return new Promise((done, fail) => {
+      this.next?.done();
+      this.next = { page, done, fail };
+    });
+  }
+
+  private async attach(page: Page): Promise<void> {
+    if (page === this.current) {
+      return;
+    }
+    if (this.current) {
+      const { base, baseVirtual } = this;
+      this.clocks.set(this.current, { cdp: this.cdp, base, baseVirtual, left: this.virtual });
+    }
+    this.current = page;
+    const clock = this.clocks.get(page);
+    if (clock) {
+      // The clock of the page stopped while it had no frames: it goes on from that time.
+      this.cdp = clock.cdp;
+      this.base = clock.base;
+      this.baseVirtual = clock.baseVirtual + (this.virtual - clock.left);
+      return;
+    }
+    this.cdp = await this.context.newCDPSession(page);
+    const { virtualTimeTicksBase } = await this.cdp.send('Emulation.setVirtualTimePolicy', {
+      policy: 'pause',
+      initialVirtualTime: this.wall + this.virtual / 1000,
+    });
+    this.base = virtualTimeTicksBase;
+    this.baseVirtual = this.virtual;
   }
 
   /**
@@ -192,6 +260,8 @@ export class FramePump implements Capture {
     this.running = false;
     this.freeRunning = false;
     await Promise.all([this.loop, this.freeLoop]);
+    this.next?.done();
+    this.next = undefined;
     await this.writer.flush();
     return this.frames;
   }
@@ -238,6 +308,8 @@ export class FramePump implements Capture {
   private fail(error: unknown): void {
     this.error ??= error;
     this.running = false;
+    this.next?.fail(this.error);
+    this.next = undefined;
     for (const waiter of this.waiters.splice(0)) {
       waiter.reject(this.error);
     }
@@ -245,6 +317,11 @@ export class FramePump implements Capture {
 
   private async run(): Promise<void> {
     while (this.running) {
+      const next = this.next;
+      if (next) {
+        this.next = undefined;
+        await this.attach(next.page).then(next.done, next.fail);
+      }
       const frame = this.frame + 1;
       if (this.unsettled.size) {
         await Promise.race([Promise.all(this.unsettled), sleep(WAIT.ack)]);

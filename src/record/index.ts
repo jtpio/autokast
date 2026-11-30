@@ -23,6 +23,7 @@ import { CursorStyleProbe } from './cursor-style.ts';
 import { mergeOptions, resolveOptions, type ResolvedOptions } from './defaults.ts';
 import { FRAME_PERFECT_ARGS, FramePump, idleCallbacksOnTimers } from './frame-pump.ts';
 import { FramePerfectPace, RealtimePace, type Pace } from './pace.ts';
+import { Tabs } from './tabs.ts';
 import { Clock, Timeline } from './timeline.ts';
 
 export const ERROR_SCREENSHOT = 'error.png';
@@ -225,7 +226,10 @@ export async function record(
     if (framePerfect) {
       await context.addInitScript(idleCallbacksOnTimers);
     }
+    const tabs = new Tabs(context);
+    await tabs.install();
     const page = await context.newPage();
+    cursorStyle.page = page;
     if (framePerfect) {
       const { fps, clockLead, format, quality } = opts.capture;
       pump = await FramePump.create(context, page, dir, { fps, clockLead, format, quality });
@@ -289,15 +293,19 @@ export async function record(
     timeline.sample(opts.cursor.start, 0);
     timeline.push({ type: 'cursorStyle', t: 0, style: cursorStyle.style });
     cursorStyle.onChange = (style) => timeline.push({ type: 'cursorStyle', t: pace.now(), style });
-    let address = page.url();
-    timeline.push({ type: 'url', t: 0, url: address });
-    page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame() || frame.url() === address) return;
-      address = frame.url();
-      timeline.push({ type: 'url', t: pace.now(), url: address });
+    await tabs.start(page, {
+      now: () => pace.now(),
+      push: (event) => timeline.push(event),
+      follow: async (next) => {
+        await capture.follow(next);
+        cursorStyle.page = next;
+        const { x, y } = cursorStyle.pointer;
+        await pace.input(() => next.mouse.move(x, y).catch(() => {}));
+        await cursorStyle.refresh(next);
+      },
     });
 
-    const director = new Director({ page, options: opts, timeline, pace, cursorStyle, speech });
+    const director = new Director({ tabs, options: opts, timeline, pace, cursorStyle, speech });
     let failed: Error | undefined;
     try {
       await pace.sleep(opts.pacing.startDelay);
@@ -313,15 +321,16 @@ export async function record(
         context.push(`Last successful call: ${director.lastCall}`);
       }
       // In frame-perfect mode the screenshot needs frames: the capture stops after it.
-      failed = await failure(page, dir, headline, error, context);
+      failed = await failure(tabs.active, dir, headline, error, context);
     }
     const duration = pace.now();
     cursorStyle.onChange = undefined;
+    await tabs.stop();
     try {
       await capture.stop(duration);
       if (capture.frames.length === 0 && capture instanceof FrameCapture) {
         const { format, quality } = opts.capture;
-        const image = await page.screenshot(
+        const image = await tabs.active.screenshot(
           format === 'png' ? { type: 'png' } : { type: format, quality },
         );
         await capture.addFrame(image, 0);

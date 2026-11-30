@@ -214,6 +214,10 @@ function cursorProbe(config: ProbeConfig, toStyle: (value: string) => string): v
 export class CursorStyleProbe {
   style: CursorStyle = 'default';
   pointer: Point = { x: 0, y: 0 };
+  /**
+   * The page of the active tab: the reports of other pages do not count.
+   */
+  page?: Page;
   onChange?: (style: CursorStyle) => void;
   private mainStyle = 'default';
   private childStyle = 'default';
@@ -263,7 +267,7 @@ export class CursorStyleProbe {
    * says that the pointer is over a frame.
    */
   private report(frame: Frame, page: Page, style: unknown): void {
-    if (typeof style !== 'string') {
+    if (typeof style !== 'string' || (this.page && page !== this.page)) {
       return;
     }
     if (frame === page.mainFrame()) {

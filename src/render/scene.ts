@@ -4,6 +4,7 @@ import type {
   RenderOptions,
   Session,
   SpotlightEvent,
+  TabEvent,
   UrlEvent,
   ZoomEvent,
 } from '../types.ts';
@@ -16,7 +17,7 @@ import {
   type CameraTrack,
   type FitRegion,
 } from './camera.ts';
-import { addressAt } from './browser.ts';
+import { addressAt, tabsAt } from './browser.ts';
 import {
   bandAt,
   bandTrack,
@@ -98,6 +99,10 @@ export interface Scene {
    * Addresses of the page, in output time order, for the browser frame.
    */
   urls: TimedEvent<UrlEvent>[];
+  /**
+   * Changes of the browser tabs, in output time order, for the tab strip.
+   */
+  tabs: TimedEvent<TabEvent>[];
   /**
    * Caption band geometry when open, or null without captions.
    */
@@ -211,6 +216,7 @@ export function buildScene(
     voiceWarnings: voice.warnings,
     keys,
     urls: events.filter((e): e is TimedEvent<UrlEvent> => e.type === 'url'),
+    tabs: events.filter((e): e is TimedEvent<TabEvent> => e.type === 'tab'),
     band,
     bandOpen: bandTrack(times, groups),
     frameIndex,
@@ -459,6 +465,10 @@ export function frameInput(scene: Scene, i: number): Input {
     address:
       scene.options.frame.chrome === 'browser'
         ? addressAt(scene.urls, t, scene.options.frame)
+        : undefined,
+    tabs:
+      scene.options.frame.chrome === 'browser' && scene.options.frame.tabs
+        ? tabsAt(scene.tabs, t)
         : undefined,
   };
 }

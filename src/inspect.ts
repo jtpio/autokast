@@ -64,6 +64,9 @@ export function describeSession(session: Session, options?: RenderOptions): stri
       lines.push(`  ${at(event.t)}  speed x${event.rate} for ${length} of record time`);
     } else if (event.type === 'url' && !event.typing && !event.show) {
       lines.push(`  ${at(event.t)}  address ${event.url}`);
+    } else if (event.type === 'tab' && event.t > 0 && event.action !== 'title') {
+      const title = event.title === undefined ? '' : ` "${event.title}"`;
+      lines.push(`  ${at(event.t)}  tab ${event.tab} ${event.action}${title}`);
     }
   }
   if (options?.range) {

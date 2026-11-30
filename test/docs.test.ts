@@ -101,5 +101,5 @@ test('the skill names only options, flags and calls that exist', () => {
   const cli = skill.replace(/^npm .*$/gm, '');
   assert.deepEqual(missing(flags(cli), flags(help)), [], 'flags');
   const calls = Array.from(skill.matchAll(/\bcast\.(\w+)/g), (match) => match[1]);
-  assert.deepEqual(missing(calls, [...CALLS, 'page', 'viewport']), [], 'calls');
+  assert.deepEqual(missing(calls, [...CALLS, 'page', 'viewport', 'tabs']), [], 'calls');
 });

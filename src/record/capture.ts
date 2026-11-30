@@ -67,6 +67,10 @@ export interface Capture {
   readonly frames: FrameRef[];
   readonly frameSize?: Size;
   /**
+   * Captures `page` from now on, in place of the page of the previous tab.
+   */
+  follow(page: Page): Promise<void>;
+  /**
    * Stops at record time `end` and waits until every frame is on disk.
    */
   stop(end?: number): Promise<FrameRef[]>;
@@ -117,7 +121,8 @@ export class FrameWriter {
  * Frame times use the record clock whose epoch origin is given to `start()`.
  */
 export class FrameCapture implements Capture {
-  private readonly cdp: CDPSession;
+  private readonly context: BrowserContext;
+  private cdp: CDPSession;
   private readonly dir: string;
   private writer: FrameWriter;
   private settings?: CaptureSettings;
@@ -132,7 +137,8 @@ export class FrameCapture implements Capture {
    */
   private ownFrameUntil = 0;
 
-  private constructor(cdp: CDPSession, dir: string) {
+  private constructor(context: BrowserContext, cdp: CDPSession, dir: string) {
+    this.context = context;
     this.cdp = cdp;
     this.dir = dir;
     this.writer = new FrameWriter(dir, 'jpeg');
@@ -140,7 +146,7 @@ export class FrameCapture implements Capture {
 
   static async create(context: BrowserContext, page: Page, dir: string): Promise<FrameCapture> {
     await mkdir(path.join(dir, FRAMES_DIR), { recursive: true });
-    return new FrameCapture(await context.newCDPSession(page), dir);
+    return new FrameCapture(context, await context.newCDPSession(page), dir);
   }
 
   get frames(): FrameRef[] {
@@ -158,6 +164,23 @@ export class FrameCapture implements Capture {
     this.origin = origin;
     this.settings = settings;
     this.writer = new FrameWriter(this.dir, settings.format);
+    await this.startScreencast();
+  }
+
+  async follow(page: Page): Promise<void> {
+    const previous = this.cdp;
+    previous.off('Page.screencastFrame', this.onFrame);
+    await previous.send('Page.stopScreencast').catch(() => {});
+    await previous.detach().catch(() => {});
+    this.cdp = await this.context.newCDPSession(page);
+    if (this.settings && !this.stopped) {
+      await this.startScreencast();
+      await this.refresh();
+    }
+  }
+
+  private async startScreencast(): Promise<void> {
+    const settings = this.settings!;
     this.cdp.on('Page.screencastFrame', this.onFrame);
     await this.cdp.send('Page.startScreencast', {
       format: settings.format,

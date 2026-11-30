@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addressAt, splitAddress } from '../../src/render/browser.ts';
+import { addressAt, splitAddress, tabsAt } from '../../src/render/browser.ts';
 import type { TimedEvent } from '../../src/render/timeline.ts';
-import type { UrlEvent } from '../../src/types.ts';
+import type { TabEvent, UrlEvent } from '../../src/types.ts';
 
 const url = (out: number, address: string, typing?: number): TimedEvent<UrlEvent> => ({
   type: 'url',
@@ -85,4 +85,45 @@ test('a shown address is complete and larger for its time, with no caret', () =>
   assert.ok(at(1100).focus > 0 && at(1100).focus < 1);
   assert.ok(at(2900).focus > 0 && at(2900).focus < 1);
   assert.deepEqual(at(3000), { host: 'a.test', path: '/abcd', focus: 0 });
+});
+
+function tab(out: number, event: Omit<TabEvent, 'type' | 't'>): TimedEvent<TabEvent> {
+  return { type: 'tab', t: out, out, ...event };
+}
+
+test('the tab strip opens, selects, renames and closes tabs with animations', () => {
+  const events = [
+    tab(0, { action: 'open', tab: 0, index: 0, title: 'Home' }),
+    tab(1000, { action: 'open', tab: 1, index: 1, title: 'Docs' }),
+    tab(1500, { action: 'title', tab: 1, title: 'Docs ready' }),
+    tab(2000, { action: 'open', tab: 2, index: 1, title: 'News' }),
+    tab(3000, { action: 'select', tab: 0 }),
+    tab(4000, { action: 'close', tab: 2 }),
+  ];
+  const at = (t: number) => tabsAt(events, t);
+  assert.deepEqual(at(500), [{ id: 0, title: 'Home', size: 1, active: 1 }]);
+  const opening = at(1100);
+  assert.equal(opening.length, 2);
+  assert.ok(opening[1].size > 0 && opening[1].size < 1);
+  assert.ok(opening[1].active > 0 && opening[1].active < 1);
+  assert.ok(opening[0].active > 0 && opening[0].active < 1);
+  assert.deepEqual(
+    at(2500).map(({ id, title, size, active }) => [id, title, size, active]),
+    [
+      [0, 'Home', 1, 0],
+      [2, 'News', 1, 1],
+      [1, 'Docs ready', 1, 0],
+    ],
+  );
+  assert.deepEqual(
+    at(3500).map((t) => t.active),
+    [1, 0, 0],
+  );
+  const closing = at(4100);
+  assert.equal(closing.length, 3);
+  assert.ok(closing[1].size > 0 && closing[1].size < 1);
+  assert.deepEqual(
+    at(5000).map((t) => t.id),
+    [0, 1],
+  );
 });

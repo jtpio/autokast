@@ -16,6 +16,7 @@ import type {
   GotoOptions,
   MouseButton,
   MoveOptions,
+  NewTabOptions,
   Point,
   Rect,
   ScrollOptions,
@@ -29,6 +30,7 @@ import type {
   UnderlineOptions,
   ZoomToOptions,
 } from '../types.ts';
+import { settleAnimations } from './animations.ts';
 import type { CursorStyleProbe } from './cursor-style.ts';
 import { CAST_DEFAULTS, type ResolvedOptions } from './defaults.ts';
 import { caretLinePrefix, leadingWhitespace } from './editor.ts';
@@ -48,6 +50,7 @@ import {
 import type { Pace } from './pace.ts';
 import { createRandom, type Random } from './random.ts';
 import { hitCheck, planScroll, scrollIdle, type Block, type ScrollPlan } from './scroll.ts';
+import type { Tabs } from './tabs.ts';
 import type { Timeline } from './timeline.ts';
 
 const MOVE_TICK = 8;
@@ -91,7 +94,7 @@ export interface CallFailure {
 }
 
 export interface DirectorContext {
-  page: Page;
+  tabs: Tabs;
   options: ResolvedOptions;
   timeline: Timeline;
   pace: Pace;
@@ -186,7 +189,6 @@ function describeText(text: string): string {
  * The Cast implementation: drives the page with human-like input and logs the timeline.
  */
 export class Director implements Cast {
-  readonly page: Page;
   readonly viewport: Size;
   /**
    * The last Cast call that succeeded, for error messages.
@@ -195,6 +197,7 @@ export class Director implements Cast {
   private readonly options: ResolvedOptions;
   private readonly timeline: Timeline;
   private readonly pace: Pace;
+  private readonly browserTabs: Tabs;
   /**
    * Default time limit for Playwright waits, which run in real time.
    */
@@ -222,7 +225,7 @@ export class Director implements Cast {
   private voiceEnd = 0;
 
   constructor(context: DirectorContext) {
-    this.page = context.page;
+    this.browserTabs = context.tabs;
     this.options = context.options;
     this.timeline = context.timeline;
     this.pace = context.pace;
@@ -234,6 +237,14 @@ export class Director implements Cast {
     this.typingRandom = createRandom(context.options.seed ^ 0x9e3779b9);
     this.restRandom = createRandom(context.options.seed ^ 0x51ed270b);
     this.clipOf = context.speech && speechReader(context.speech);
+  }
+
+  get page(): Page {
+    return this.browserTabs.active;
+  }
+
+  get tabs(): Page[] {
+    return this.browserTabs.pages;
   }
 
   /**
@@ -585,16 +596,97 @@ export class Director implements Cast {
         return;
       }
       if (options.typing ?? this.browserFrame) {
-        const text = target.replace(/^https?:\/\//, '');
-        const typing = Math.min(
-          CAST_DEFAULTS.addressMax,
-          CAST_DEFAULTS.addressPerChar * text.length,
-        );
-        this.push({ type: 'url', t: this.timeline.now(), url: target, typing });
-        await this.pace.sleep(typing + CAST_DEFAULTS.addressEnter);
+        await this.typeAddress(target);
       }
       await this.inRegion('cut', open, (t, end) => this.push({ type: 'cut', t, end }));
     });
+  }
+
+  /**
+   * Shows `url` as typed text in the address bar, then waits as a person who presses Enter.
+   */
+  private async typeAddress(url: string): Promise<void> {
+    const text = url.replace(/^https?:\/\//, '');
+    const typing = Math.min(CAST_DEFAULTS.addressMax, CAST_DEFAULTS.addressPerChar * text.length);
+    this.push({ type: 'url', t: this.timeline.now(), url, typing });
+    await this.pace.sleep(typing + CAST_DEFAULTS.addressEnter);
+  }
+
+  newTab(open: string | (() => Promise<unknown>), options: NewTabOptions = {}): Promise<Page> {
+    const call = typeof open === 'string' ? `newTab(${describeText(open)})` : 'newTab(fn)';
+    return this.step(call, async () => {
+      const timeout = options.timeout ?? this.timeout;
+      if (typeof open !== 'string') {
+        const claim = this.browserTabs.expect();
+        try {
+          await open();
+        } catch (error) {
+          claim.cancel();
+          throw error;
+        }
+        return this.cutOut(async () => {
+          const page = await claim.wait(timeout);
+          await this.browserTabs.open(page);
+          await this.settle(page, timeout);
+          return page;
+        });
+      }
+      const target = new URL(open, this.page.url()).href;
+      const page = await this.cutOut(() => this.browserTabs.create());
+      if (this.region !== 'cut' && (options.typing ?? this.browserFrame)) {
+        await this.typeAddress(target);
+      }
+      await this.cutOut(async () => {
+        await page.goto(target, { timeout });
+        await this.settle(page, timeout);
+      });
+      return page;
+    });
+  }
+
+  switchTab(tab: number | Page): Promise<void> {
+    const call = `switchTab(${typeof tab === 'number' ? tab : 'page'})`;
+    // The capture needs a moment to move to the other page: the cut hides it.
+    return this.step(call, () => this.cutOut(() => this.browserTabs.select(this.tabPage(tab))));
+  }
+
+  closeTab(tab?: number | Page): Promise<void> {
+    const call = `closeTab(${tab === undefined ? '' : typeof tab === 'number' ? tab : 'page'})`;
+    return this.step(call, () =>
+      this.cutOut(() => this.browserTabs.close(this.tabPage(tab ?? this.page))),
+    );
+  }
+
+  private tabPage(tab: number | Page): Page {
+    if (typeof tab !== 'number') {
+      return tab;
+    }
+    const pages = this.browserTabs.pages;
+    if (!Number.isInteger(tab) || tab < 0 || tab >= pages.length) {
+      throw new Error(
+        `There is no tab ${tab}: the tab strip has ${pages.length} tabs, from 0 to ` +
+          `${pages.length - 1}.`,
+      );
+    }
+    return pages[tab];
+  }
+
+  /**
+   * Waits until a new tab has loaded and its entrance animations have ended.
+   */
+  private async settle(page: Page, timeout: number): Promise<void> {
+    await page.waitForLoadState('load', { timeout });
+    await page.evaluate(settleAnimations, CAST_DEFAULTS.tabSettle).catch(() => 0);
+  }
+
+  /**
+   * Runs `fn` in a cut region, or as it is inside one.
+   */
+  private cutOut<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.region === 'cut') {
+      return fn();
+    }
+    return this.inRegion('cut', fn, (t, end) => this.push({ type: 'cut', t, end }));
   }
 
   caption(text: string, options: CaptionOptions = {}): Promise<void> {
@@ -648,6 +740,8 @@ export class Director implements Cast {
     const t = this.timeline.now();
     try {
       const result = await action();
+      // A tab that the action opened is the active tab for the next call.
+      await this.browserTabs.idle();
       this.lastCall = `cast.${call}`;
       return result;
     } catch (error) {
@@ -706,7 +800,16 @@ export class Director implements Cast {
   }
 
   private locatorOf(target: string | Locator): Locator {
-    return typeof target === 'string' ? this.page.locator(target) : target;
+    if (typeof target === 'string') {
+      return this.page.locator(target);
+    }
+    if (target.page() !== this.page) {
+      throw new Error(
+        `The target ${describeTarget(target)} is on a page that is not in the active tab. ` +
+          `Select its tab with cast.switchTab() first, or make the target from cast.page.`,
+      );
+    }
+    return target;
   }
 
   private async resolve(target: Target, options: MoveOptions = {}): Promise<Resolved> {
