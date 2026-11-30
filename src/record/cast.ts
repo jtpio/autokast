@@ -1,7 +1,16 @@
 import type { Locator, Page } from 'playwright';
+import {
+  speechReader,
+  VOICE_GAP,
+  VOICE_HOLD,
+  VOICE_LEAD,
+  type Speech,
+  type SpeechClip,
+} from '../render/voice.ts';
 import type {
   CaptionOptions,
   Cast,
+  CircleOptions,
   ClickOptions,
   DragOptions,
   GotoOptions,
@@ -17,19 +26,24 @@ import type {
   Target,
   TimelineEvent,
   TypeOptions,
+  UnderlineOptions,
   ZoomToOptions,
 } from '../types.ts';
 import type { CursorStyleProbe } from './cursor-style.ts';
 import { CAST_DEFAULTS, type ResolvedOptions } from './defaults.ts';
 import { caretLinePrefix, leadingWhitespace } from './editor.ts';
 import {
+  circlePath,
+  clamp,
   cursorPath,
   dragEase,
   easeInOutCubic,
+  humanMove,
   moveDuration,
   moveEase,
   scrollDuration,
   typingDelay,
+  underlinePath,
 } from './motion.ts';
 import type { Pace } from './pace.ts';
 import { createRandom, type Random } from './random.ts';
@@ -40,6 +54,25 @@ const MOVE_TICK = 8;
 const SCROLL_TICK = 16;
 const STABLE_INTERVAL = 20;
 const MAX_SCROLL_STEPS = 8;
+
+/**
+ * Small moves of the cursor in a wait, with the `cursor.human` option: the shortest wait
+ * that has them, the pause before a move and the length of a move, in milliseconds, and
+ * how far a move goes from the place where the cursor was, in pixels.
+ */
+const REST = {
+  min: 900,
+  pause: [450, 1400],
+  move: [380, 820],
+  near: [8, 28],
+  far: [34, 64],
+  margin: 6,
+};
+
+/**
+ * Size of the box of a gesture at a point, which has no size, in pixels.
+ */
+const POINT_BOX = 28;
 
 type Modifier = NonNullable<ClickOptions['modifiers']>[number];
 
@@ -63,6 +96,10 @@ export interface DirectorContext {
   timeline: Timeline;
   pace: Pace;
   cursorStyle: CursorStyleProbe;
+  /**
+   * The speech of the captions, when its length is known before the recording.
+   */
+  speech?: Speech;
 }
 
 function isPoint(target: Target): target is Point | Rect {
@@ -165,9 +202,24 @@ export class Director implements Cast {
   private readonly cursorStyle: CursorStyleProbe;
   private readonly motionRandom: Random;
   private readonly typingRandom: Random;
+  private readonly restRandom: Random;
   private readonly failures = new WeakMap<object, CallFailure>();
   private position: Point;
   private region?: 'cut' | 'speed';
+  /**
+   * Start and playback rate of the region that is open.
+   */
+  private regionStart = 0;
+  private regionRate = 1;
+  /**
+   * Record time that the cuts and the speed changes took out of the video.
+   */
+  private removed = 0;
+  private readonly clipOf?: (text: string) => SpeechClip | undefined;
+  /**
+   * Output time at which the voice of the last caption ends.
+   */
+  private voiceEnd = 0;
 
   constructor(context: DirectorContext) {
     this.page = context.page;
@@ -180,6 +232,16 @@ export class Director implements Cast {
     this.position = { ...context.options.cursor.start };
     this.motionRandom = createRandom(context.options.seed);
     this.typingRandom = createRandom(context.options.seed ^ 0x9e3779b9);
+    this.restRandom = createRandom(context.options.seed ^ 0x51ed270b);
+    this.clipOf = context.speech && speechReader(context.speech);
+  }
+
+  /**
+   * Time for which the video must continue after the last call, so that the voice of
+   * the last caption ends in it. 0 without a voice.
+   */
+  voiceTail(): number {
+    return this.voiceEnd > 0 ? Math.max(0, this.voiceEnd + VOICE_HOLD - this.outputNow()) : 0;
   }
 
   /**
@@ -214,10 +276,76 @@ export class Director implements Cast {
 
   hover(target: Target, options: MoveOptions & { hold?: number } = {}): Promise<void> {
     return this.step(`hover(${describeTarget(target)})`, async () => {
-      const { point } = await this.resolve(target, options);
+      const { point, box } = await this.resolve(target, options);
       await this.moveCursor(point, options.duration);
-      await this.pace.sleep(options.hold ?? CAST_DEFAULTS.hoverHold);
+      await this.rest(options.hold ?? CAST_DEFAULTS.hoverHold, box);
     });
+  }
+
+  circle(target: Target, options: CircleOptions = {}): Promise<void> {
+    return this.step(`circle(${describeTarget(target)})`, async () => {
+      const box = await this.gestureBox(target, options.timeout);
+      const turns = options.turns ?? 1.2 + 0.2 * this.motionRandom();
+      const circle = circlePath(
+        box,
+        turns,
+        options.padding ?? 10,
+        this.motionRandom,
+        this.viewport,
+      );
+      await this.moveCursor(circle.path(0));
+      await this.follow(options.duration ?? circle.duration, circle.path);
+    });
+  }
+
+  underline(target: Target, options: UnderlineOptions = {}): Promise<void> {
+    return this.step(`underline(${describeTarget(target)})`, async () => {
+      const box = await this.gestureBox(target, options.timeout);
+      const line = underlinePath(box, options.passes ?? 2, this.motionRandom, this.viewport);
+      await this.moveCursor(line.path(0));
+      await this.follow(options.duration ?? line.duration, line.path);
+    });
+  }
+
+  /**
+   * Waits for `ms`. With the `cursor.human` option, the cursor makes small moves in a
+   * long wait, as the hand of a person who talks, and stays near its place. `within`
+   * keeps it in a rectangle.
+   */
+  async rest(ms: number, within?: Rect): Promise<void> {
+    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min)) {
+      await this.pace.sleep(ms);
+      return;
+    }
+    const random = this.restRandom;
+    const between = ([low, high]: number[]) => low + (high - low) * random();
+    const area = intersect(within ?? { x: 0, y: 0, ...this.viewport }, {
+      x: REST.margin,
+      y: REST.margin,
+      width: this.viewport.width - 2 * REST.margin,
+      height: this.viewport.height - 2 * REST.margin,
+    });
+    const anchor = { ...this.position };
+    const end = this.timeline.now() + ms;
+    for (;;) {
+      const pause = between(REST.pause);
+      const length = between(REST.move);
+      if (!area || end - this.timeline.now() < pause + length + 150) {
+        break;
+      }
+      await this.pace.sleep(pause);
+      const radius = between(random() < 0.25 ? REST.far : REST.near);
+      const angle = 2 * Math.PI * random();
+      // A hand moves the cursor more to the side than up and down.
+      await this.moveCursor(
+        {
+          x: clamp(anchor.x + radius * Math.cos(angle), area.x, area.x + area.width),
+          y: clamp(anchor.y + radius * 0.7 * Math.sin(angle), area.y, area.y + area.height),
+        },
+        length,
+      );
+    }
+    await this.pace.sleep(end - this.timeline.now());
   }
 
   drag(from: Target, to: Target, options: DragOptions = {}): Promise<void> {
@@ -407,7 +535,7 @@ export class Director implements Cast {
       if (!Number.isFinite(ms) || ms < 0) {
         throw new Error(`cast.wait(ms) needs a number of milliseconds of 0 or more, got ${ms}.`);
       }
-      await this.pace.sleep(ms);
+      await this.rest(ms);
     });
   }
 
@@ -424,7 +552,12 @@ export class Director implements Cast {
           `cast.speed(rate, fn) needs a rate above 0 (4 plays 4x faster), got ${rate}.`,
         );
       }
-      return this.inRegion('speed', fn, (t, end) => this.push({ type: 'speed', t, end, rate }));
+      return this.inRegion(
+        'speed',
+        fn,
+        (t, end) => this.push({ type: 'speed', t, end, rate }),
+        rate,
+      );
     });
   }
 
@@ -469,6 +602,11 @@ export class Director implements Cast {
       const duration =
         options.duration ?? CAST_DEFAULTS.captionBase + CAST_DEFAULTS.captionPerChar * text.length;
       const { highlight } = options;
+      const clip = this.clipOf?.(text);
+      if (clip && !this.region) {
+        // A voice starts when the voice of the caption before it is at its end.
+        await this.rest(this.voiceEnd + VOICE_GAP - VOICE_LEAD - this.outputNow());
+      }
       this.push({
         type: 'caption',
         t: this.timeline.now(),
@@ -476,6 +614,9 @@ export class Director implements Cast {
         text,
         ...(highlight ? { highlight } : {}),
       });
+      if (clip) {
+        this.voiceEnd = this.outputNow() + VOICE_LEAD + clip.duration;
+      }
       if (options.wait) {
         await this.pace.sleep(duration);
       }
@@ -523,10 +664,23 @@ export class Director implements Cast {
     this.timeline.push(withoutUndefined(event));
   }
 
+  /**
+   * Output time of this moment: the record time without the cuts, at the playback rate
+   * of the speed changes.
+   */
+  private outputNow(): number {
+    const now = this.timeline.now();
+    if (!this.region) {
+      return now - this.removed;
+    }
+    return this.regionStart - this.removed + (now - this.regionStart) / this.regionRate;
+  }
+
   private async inRegion<T>(
     kind: 'cut' | 'speed',
     fn: () => Promise<T>,
     done: (t: number, end: number) => void,
+    rate = Infinity,
   ): Promise<T> {
     if (this.region) {
       throw new Error(
@@ -536,6 +690,8 @@ export class Director implements Cast {
     }
     this.region = kind;
     const t = this.timeline.now();
+    this.regionStart = t;
+    this.regionRate = rate;
     if (kind === 'cut') {
       await this.pace.capture(false);
     }
@@ -544,6 +700,7 @@ export class Director implements Cast {
     } finally {
       const end = kind === 'cut' ? await this.pace.capture(true) : this.timeline.now();
       this.region = undefined;
+      this.removed += (end - t) * (1 - 1 / rate);
       done(t, end);
     }
   }
@@ -772,15 +929,47 @@ export class Director implements Cast {
     if (distance === 0) {
       return;
     }
+    // A move of less than one pixel takes no time, also with a duration.
+    const length = (stretch: number) =>
+      distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
+    // A drag keeps the usual path: the element that it moves must not go past its place.
+    if (this.options.cursor.human && ease === moveEase) {
+      const move = humanMove(from, to, curvature, this.motionRandom, this.viewport);
+      await this.follow(length(move.stretch), (progress) =>
+        progress >= 1 ? to : move.path(progress),
+      );
+      return;
+    }
     const path = cursorPath(from, to, curvature, this.motionRandom, this.viewport);
-    const total = distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor));
-    await this.pace.animate(total, MOVE_TICK, (progress, t) => {
-      const point = progress >= 1 ? to : path(ease(progress));
+    await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
+  }
+
+  /**
+   * Moves the cursor along `at`, which gives its place for a time progress of 0 to 1.
+   */
+  private follow(duration: number, at: (progress: number) => Point): Promise<void> {
+    return this.pace.animate(duration, MOVE_TICK, (progress, t) => {
+      const point = at(progress);
       this.position = point;
       this.cursorStyle.pointer = point;
       this.timeline.sample(point, t);
       return () => this.page.mouse.move(point.x, point.y);
     });
+  }
+
+  /**
+   * The rectangle that a gesture shows: the target, or a small box at a point.
+   */
+  private async gestureBox(target: Target, timeout?: number): Promise<Rect> {
+    const { point, box } = await this.resolve(target, { timeout });
+    return (
+      box ?? {
+        x: point.x - POINT_BOX / 2,
+        y: point.y - POINT_BOX / 2,
+        width: POINT_BOX,
+        height: POINT_BOX,
+      }
+    );
   }
 
   /**

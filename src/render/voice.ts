@@ -22,8 +22,8 @@ const BITRATE = 128_000;
  * Timing of the voice, in output milliseconds: the time between a caption and its
  * voice, the silence between two captions, and the time a caption stays after its voice.
  */
-const VOICE_LEAD = 200;
-const VOICE_GAP = 250;
+export const VOICE_LEAD = 200;
+export const VOICE_GAP = 250;
 export const VOICE_HOLD = 400;
 
 /**
@@ -41,6 +41,12 @@ export interface SpeechClip {
   duration: number;
   words: { start: number; end: number }[];
 }
+
+/**
+ * The speech clips by spoken text. A list has one clip for each caption with that text,
+ * in the sequence of the video: a person says a text again each time.
+ */
+export type Speech = Map<string, SpeechClip | SpeechClip[]>;
 
 /**
  * A speech clip in the video: its audio starts at the output time `at`.
@@ -144,6 +150,23 @@ async function requestSpeech(
   return { audio: Buffer.from(data.audio_base64, 'base64'), alignment: data.alignment ?? null };
 }
 
+/**
+ * Returns a function that gives the clip of each caption text. Call it one time for each
+ * caption, in the sequence of the video.
+ */
+export function speechReader(speech: Speech): (text: string) => SpeechClip | undefined {
+  const used = new Map<string, number>();
+  return (text) => {
+    const spoken = spokenText(text);
+    const clips = speech.get(spoken);
+    if (!Array.isArray(clips)) return clips;
+    const index = used.get(spoken) ?? 0;
+    used.set(spoken, index + 1);
+    // More captions than clips: the last clip again.
+    return clips[Math.min(index, clips.length - 1)];
+  };
+}
+
 const exists = (file: string) =>
   access(file).then(
     () => true,
@@ -201,13 +224,14 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
  */
 export function planVoice(
   captions: TimedEvent<CaptionEvent>[],
-  clips: Map<string, SpeechClip>,
+  clips: Speech,
   duration: number,
 ): { cues: (VoiceCue | undefined)[]; warnings: string[] } {
   const warnings: string[] = [];
+  const clipOf = speechReader(clips);
   let free = 0;
   const cues = captions.map((caption) => {
-    const clip = clips.get(spokenText(caption.text));
+    const clip = clipOf(caption.text);
     if (!clip) return undefined;
     const wanted = caption.out + VOICE_LEAD;
     const at = Math.max(wanted, free);

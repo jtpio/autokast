@@ -100,6 +100,7 @@ A target is a Playwright locator, a selector, a point or a rectangle.
 | ---------------------------------------------- | ------------------------------------------------ |
 | `click`, `dblclick`, `rightClick`, `hover`     | Moves the cursor along a natural path, then acts |
 | `moveTo(target)`                               | Moves the cursor only                            |
+| `circle(target)`, `underline(target)`          | Shows an element with a gesture of the cursor    |
 | `drag(from, to)`, `scroll`, `scrollTo`         | Drag and smooth scroll                           |
 | `select(target, values)`                       | Chooses options of a native `<select>`           |
 | `type(text)`, `press('Shift+Enter')`           | Human typing and shortcuts                       |
@@ -126,6 +127,9 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
 - **Cursor.** A large vector cursor that takes the shape the page asks for, with click
   effects, motion blur, and a slight tilt when it travels. With `cursor.hideAfter`, it fades
   out while it does not move, and fades in again before its next move.
+- **Human cursor.** With `cursor.human`, the cursor moves as the hand of a person in a live
+  demo: a move can go a little past its target, and the cursor makes small moves while the
+  video waits. `circle` and `underline` show an element while a voice talks about it.
 - **Camera.** `zoomTo` frames an element; `zoom` zooms on the cursor. Zoom levels have names
   (`wide`, `medium`, `close`), and a script can add its own. Each shot has a follow mode:
   `off`, `edge` or `cursor`. The render warns when a zoom goes deeper than the capture scale
@@ -140,6 +144,7 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
 - **Vertical videos.** `--vertical` records and renders for a phone screen, and captions can
   show as animated subtitles.
 - **Voice.** `--voice` adds a voice that says the captions, in sync with the subtitles.
+  `--voice-file` uses a recording of your own voice, and the video follows its pace.
 - **Frame-perfect capture.** `--set capture.mode=frame-perfect` controls the page clock, so
   page motion is exact at 60 fps on any machine. Use it for the final recording.
 - **Made for agents.** `autokast inspect` prints the timeline and writes a contact sheet, so an
@@ -154,6 +159,7 @@ autokast record <script>           # record, then render
 autokast render <session>          # render a recording again, with other options
 autokast frame <session> --at 12   # one still frame
 autokast inspect <session|video>   # timeline and contact sheet
+autokast narration <session>       # the captions as lines to read, for a voice file
 ```
 
 A recording is stored as a session in `.autokast/<name>`. The look is decided at render time,
@@ -182,6 +188,7 @@ and `render`.
 | `--background <b>`  | A backdrop name, an image file or a CSS color                                             |
 | `--padding <n>`     | Space around the window: a fraction of the short side when below 1, pixels otherwise      |
 | `--voice`           | A voice says the captions (needs `ELEVENLABS_API_KEY`)                                    |
+| `--voice-file <f>`  | Your voice says the captions, from an audio file: see [Your own voice](#your-own-voice)   |
 | `--range <a:b>`     | Renders only this part of the video, in seconds. One side can be empty: `5:` or `:10`     |
 | `--preview`         | Fast render: half the size, 30 fps, `draft` quality                                       |
 | `--set <key=value>` | Sets one option by its path. You can repeat it                                            |
@@ -312,6 +319,40 @@ so the next render of the same captions does not call the API. A voice does not 
 the voice of the caption before it ends, and the render prints a warning when a caption has
 too little time for its voice. A GIF has no sound.
 
+### Your own voice
+
+`--voice-file` uses a recording of your voice in the place of the ElevenLabs voice. You read
+the captions of the script, and the video follows the pace of your speech.
+
+```sh
+autokast record new-task.ts --no-render
+autokast narration .autokast/new-task
+autokast record new-task.ts --voice-file narration.m4a -o new-task.mp4
+```
+
+1. Record the script one time. `autokast narration` then prints its captions as numbered
+   lines, and `-o` writes them to a text file.
+2. Read the lines into one audio file, in sequence and with the words of the text. A short
+   pause between two lines is sufficient. All common audio formats are accepted.
+3. Record again with `--voice-file`. Each caption now waits until the voice of the caption
+   before it ends, and the video ends after the last voice. The script needs no `cast.wait`
+   for the voice.
+
+autokast sends the audio and the text of the captions to the forced alignment of the
+ElevenLabs API, which gives the time of each word. This needs the `ELEVENLABS_API_KEY`
+variable, with a key that has the permission for forced alignment. Each line becomes one
+speech clip. All the clips have the same loudness, and the pauses and breaths between two
+lines are not in the video. With the `subtitles` caption style, the highlight follows your
+words.
+
+In a script, set `render: { voice: { file: 'narration.m4a' } }`. The path is relative to the
+working directory. The clips stay in the session directory, so a recording or a render with
+the same voice file and the same captions makes no request. A caption inside `cast.cut` or
+`cast.speed` does not wait.
+
+The render prints a warning for a line that the audio does not say, and for a recording that
+does not have the pace of the voice. After a change of a caption, do the three steps again.
+
 ## Options
 
 Options are fields of the script. The fields at the top level control the recording. The
@@ -349,36 +390,37 @@ scale with the output size.
 
 These options are at the top level of the script. A change needs a new recording.
 
-| Option                                     | Default            | Meaning                                                                                                                                                                                                                                 |
-| ------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`                                     | `screencast`       | Name of the screencast. It gives the session directory and the default output file.                                                                                                                                                     |
-| `url`                                      | none               | Page that opens before `setup`.                                                                                                                                                                                                         |
-| `viewport`                                 | 1280x720           | Size of the page, as `{ width, height }` in CSS pixels.                                                                                                                                                                                 |
-| `vertical`                                 | `false`            | `true` turns the viewport and the output size so that the long side is vertical.                                                                                                                                                        |
-| `deviceScaleFactor`                        | `2`                | Device pixels for each CSS pixel. Set 3 for sharp text in deep zooms: the render warns when a zoom needs it.                                                                                                                            |
-| `colorScheme`                              | none               | `light` or `dark`: the color scheme that the page gets.                                                                                                                                                                                 |
-| `blur`                                     | none               | CSS selectors of the elements to blur, to hide data such as a name or an email address: `['.user-email']`. The blur stays for the whole recording, in each frame of the page, but not in a shadow DOM. For a secret, use fake data.     |
-| `sessionDir`                               | `.autokast/<name>` | Directory of the session.                                                                                                                                                                                                               |
-| `browser`                                  | `{}`               | Playwright launch options, such as `executablePath`, `channel` or `args`. `browser.contextOptions` has the options of the browser context.                                                                                              |
-| `capture.mode`                             | `realtime`         | `realtime` captures the page as it paints. `frame-perfect` controls the page clock: the recording takes longer, but page motion is exact on any machine. It needs the default headless browser: no `--headed` and no `browser.channel`. |
-| `capture.fps`                              | `60`               | Frames per second of page time in `frame-perfect` mode.                                                                                                                                                                                 |
-| `capture.clockLead`                        | `600000`           | `frame-perfect` mode: how far the page clock starts ahead of the real clock. Without a lead, a time stamp from a server can be in the future of the page.                                                                               |
-| `capture.format`, `capture.quality`        | `jpeg`, `92`       | Format of the captured frames (`jpeg` or `png`), and the JPEG quality from 0 to 100.                                                                                                                                                    |
-| `cursor.start`                             | center             | Start position of the cursor, as `{ x, y }` in the viewport.                                                                                                                                                                            |
-| `cursor.speed`                             | `1`                | Speed multiplier of the cursor moves. 2 is twice as fast.                                                                                                                                                                               |
-| `cursor.curvature`                         | `0.2`              | Curvature of the cursor path, from 0 (straight) to 1.                                                                                                                                                                                   |
-| `cursor.minDuration`, `cursor.maxDuration` | `220`, `1000`      | Limits for the duration of one cursor move. They apply after `cursor.speed`: for a slow cursor, also increase `cursor.maxDuration`.                                                                                                     |
-| `typing.delay`                             | `45`               | Mean delay between two characters. The default gives about 16 characters each second.                                                                                                                                                   |
-| `typing.variance`                          | `0.35`             | Random variation of the delay, from 0 to 1.                                                                                                                                                                                             |
-| `pacing.startDelay`, `pacing.endDelay`     | `400`, `900`       | Pause before the first call and after the last one.                                                                                                                                                                                     |
-| `pacing.beforeClick`, `pacing.afterClick`  | `60`, `180`        | Pause between the end of the cursor move and the press, and pause after the click.                                                                                                                                                      |
-| `pacing.afterType`                         | `120`              | Pause after `type` and `press`.                                                                                                                                                                                                         |
-| `pacing.pressDuration`                     | `90`               | Time that the mouse button stays down for a click.                                                                                                                                                                                      |
-| `scrollBehavior`                           | `smooth`           | How a target that is off screen comes into view before an action: `smooth` or `instant`.                                                                                                                                                |
-| `timeout`                                  | `10000`            | Time limit for one call.                                                                                                                                                                                                                |
-| `seed`                                     | from `name`        | Seed for the random variations of the cursor path and the typing rhythm. The same seed gives the same motion.                                                                                                                           |
-| `render`                                   | none               | The [render options](#render-options) of the script. The session keeps them as its defaults.                                                                                                                                            |
-| `setup`, `run`                             | none               | `setup({ page })` runs before the recording starts. `run(cast)` is the recording.                                                                                                                                                       |
+| Option                                     | Default            | Meaning                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                     | `screencast`       | Name of the screencast. It gives the session directory and the default output file.                                                                                                                                                                                                                                                                            |
+| `url`                                      | none               | Page that opens before `setup`.                                                                                                                                                                                                                                                                                                                                |
+| `viewport`                                 | 1280x720           | Size of the page, as `{ width, height }` in CSS pixels.                                                                                                                                                                                                                                                                                                        |
+| `vertical`                                 | `false`            | `true` turns the viewport and the output size so that the long side is vertical.                                                                                                                                                                                                                                                                               |
+| `deviceScaleFactor`                        | `2`                | Device pixels for each CSS pixel. Set 3 for sharp text in deep zooms: the render warns when a zoom needs it.                                                                                                                                                                                                                                                   |
+| `colorScheme`                              | none               | `light` or `dark`: the color scheme that the page gets.                                                                                                                                                                                                                                                                                                        |
+| `blur`                                     | none               | CSS selectors of the elements to blur, to hide data such as a name or an email address: `['.user-email']`. The blur stays for the whole recording, in each frame of the page, but not in a shadow DOM. For a secret, use fake data.                                                                                                                            |
+| `sessionDir`                               | `.autokast/<name>` | Directory of the session.                                                                                                                                                                                                                                                                                                                                      |
+| `browser`                                  | `{}`               | Playwright launch options, such as `executablePath`, `channel` or `args`. `browser.contextOptions` has the options of the browser context.                                                                                                                                                                                                                     |
+| `capture.mode`                             | `realtime`         | `realtime` captures the page as it paints. `frame-perfect` controls the page clock: the recording takes longer, but page motion is exact on any machine. It needs the default headless browser: no `--headed` and no `browser.channel`.                                                                                                                        |
+| `capture.fps`                              | `60`               | Frames per second of page time in `frame-perfect` mode.                                                                                                                                                                                                                                                                                                        |
+| `capture.clockLead`                        | `600000`           | `frame-perfect` mode: how far the page clock starts ahead of the real clock. Without a lead, a time stamp from a server can be in the future of the page.                                                                                                                                                                                                      |
+| `capture.format`, `capture.quality`        | `jpeg`, `92`       | Format of the captured frames (`jpeg` or `png`), and the JPEG quality from 0 to 100.                                                                                                                                                                                                                                                                           |
+| `cursor.start`                             | center             | Start position of the cursor, as `{ x, y }` in the viewport.                                                                                                                                                                                                                                                                                                   |
+| `cursor.speed`                             | `1`                | Speed multiplier of the cursor moves. 2 is twice as fast.                                                                                                                                                                                                                                                                                                      |
+| `cursor.curvature`                         | `0.2`              | Curvature of the cursor path, from 0 (straight) to 1.                                                                                                                                                                                                                                                                                                          |
+| `cursor.minDuration`, `cursor.maxDuration` | `220`, `1000`      | Limits for the duration of one cursor move. They apply after `cursor.speed`: for a slow cursor, also increase `cursor.maxDuration`.                                                                                                                                                                                                                            |
+| `cursor.human`                             | `false`            | `true` moves the cursor as a person does in a live demo. A long move can go a little past its target and come back, a path is less regular, and the cursor makes small moves in a wait of 0.9 s or more. These are real mouse moves, so they can change a hover state of the page: `hover` with `hold` keeps the cursor on its target. A drag does not change. |
+| `typing.delay`                             | `45`               | Mean delay between two characters. The default gives about 16 characters each second.                                                                                                                                                                                                                                                                          |
+| `typing.variance`                          | `0.35`             | Random variation of the delay, from 0 to 1.                                                                                                                                                                                                                                                                                                                    |
+| `pacing.startDelay`, `pacing.endDelay`     | `400`, `900`       | Pause before the first call and after the last one.                                                                                                                                                                                                                                                                                                            |
+| `pacing.beforeClick`, `pacing.afterClick`  | `60`, `180`        | Pause between the end of the cursor move and the press, and pause after the click.                                                                                                                                                                                                                                                                             |
+| `pacing.afterType`                         | `120`              | Pause after `type` and `press`.                                                                                                                                                                                                                                                                                                                                |
+| `pacing.pressDuration`                     | `90`               | Time that the mouse button stays down for a click.                                                                                                                                                                                                                                                                                                             |
+| `scrollBehavior`                           | `smooth`           | How a target that is off screen comes into view before an action: `smooth` or `instant`.                                                                                                                                                                                                                                                                       |
+| `timeout`                                  | `10000`            | Time limit for one call.                                                                                                                                                                                                                                                                                                                                       |
+| `seed`                                     | from `name`        | Seed for the random variations of the cursor path and the typing rhythm. The same seed gives the same motion.                                                                                                                                                                                                                                                  |
+| `render`                                   | none               | The [render options](#render-options) of the script. The session keeps them as its defaults.                                                                                                                                                                                                                                                                   |
+| `setup`, `run`                             | none               | `setup({ page })` runs before the recording starts. `run(cast)` is the recording.                                                                                                                                                                                                                                                                              |
 
 The `cursor` option at the top level controls how the cursor moves. `render.cursor` controls
 how the cursor looks.
@@ -484,12 +526,13 @@ then over the page.
 
 #### Voice
 
-| Option          | Default                  | Meaning                                                          |
-| --------------- | ------------------------ | ---------------------------------------------------------------- |
-| `voice.enabled` | `false`                  | `true` adds a voice that says the captions: see [Voice](#voice). |
-| `voice.voiceId` | `TX3LPaxmHKxFdv7VOQHJ`   | Id of the ElevenLabs voice. The default is Liam.                 |
-| `voice.model`   | `eleven_multilingual_v2` | Id of the ElevenLabs model.                                      |
-| `voice.speed`   | `1`                      | Speed of the speech. 1 is the speed of the voice.                |
+| Option          | Default                  | Meaning                                                                                    |
+| --------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| `voice.enabled` | `false`                  | `true` adds a voice that says the captions: see [Voice](#voice).                           |
+| `voice.file`    | none                     | An audio file of your voice: see [Your own voice](#your-own-voice). It turns the voice on. |
+| `voice.voiceId` | `TX3LPaxmHKxFdv7VOQHJ`   | Id of the ElevenLabs voice. The default is Liam.                                           |
+| `voice.model`   | `eleven_multilingual_v2` | Id of the ElevenLabs model.                                                                |
+| `voice.speed`   | `1`                      | Speed of the speech. 1 is the speed of the voice.                                          |
 
 #### Encoding
 
@@ -510,38 +553,41 @@ The last argument of a call is an object of options, for example
 - The cursor calls are the click calls, `moveTo`, `hover` and `drag`.
 - The camera calls are `zoomTo`, `zoom` and `zoomOut`.
 
-| Calls                | Option               | Default              | Meaning                                                                                                                                                                              |
-| -------------------- | -------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cursor calls         | `position`           | near the center      | Position in the target, as fractions of its size: `{ x: 0.5, y: 0.5 }` is the middle. Values below 0 or above 1 are outside the target.                                              |
-| Cursor calls         | `duration`           | from the distance    | Duration of the cursor move.                                                                                                                                                         |
-| Cursor calls         | `timeout`            | `timeout` option     | Time limit of the call.                                                                                                                                                              |
-| Click calls          | `button`             | `left`               | `left`, `right` or `middle`. `rightClick` always uses `right`.                                                                                                                       |
-| Click calls          | `clickCount`         | `1`                  | Number of presses. `dblclick` always uses 2.                                                                                                                                         |
-| Click calls          | `modifiers`          | none                 | Keys that are down for the click: `Alt`, `Control`, `Meta`, `Shift`.                                                                                                                 |
-| Click calls          | `force`              | `false`              | `true` skips the actionability check of Playwright.                                                                                                                                  |
-| Click calls          | `afterClick`         | `pacing.afterClick`  | Pause after the press. Use 0 before a `cut`, so that a loading state does not show.                                                                                                  |
-| `hover`              | `hold`               | `450`                | Time that the cursor stays on the target.                                                                                                                                            |
-| `drag`               | `toPosition`         | near the center      | Position in the destination. `position` is for the source.                                                                                                                           |
-| `drag`               | `dragDuration`       | from the distance    | Duration of the move while the button is down.                                                                                                                                       |
-| `type`               | `into`, `position`   | none                 | Target that the call clicks first, to focus it, and the position of that click.                                                                                                      |
-| `type`               | `delay`, `variance`  | `typing` option      | Typing rhythm of this call.                                                                                                                                                          |
-| `type`               | `indent`             | `auto`               | `auto` keeps the indentation of the text, also in editors that indent by themselves. `raw` sends the characters as they are.                                                         |
-| `press`              | `hold`               | none                 | Time that the keys stay down.                                                                                                                                                        |
-| `scroll`             | `at`                 | none                 | Target to which the cursor moves before the scroll.                                                                                                                                  |
-| `scrollTo`           | `block`              | `center`             | Where the target ends in its scroll container: `start`, `center`, `end` or `nearest`.                                                                                                |
-| `scroll`, `scrollTo` | `duration`           | from the distance    | Duration of the scroll.                                                                                                                                                              |
-| `zoomTo`             | `level`, `scale`     | none                 | A named zoom level, or a scale. With neither, the camera fits the target plus `padding` in the video.                                                                                |
-| `zoomTo`             | `padding`            | `40`                 | Space around the target, in CSS pixels.                                                                                                                                              |
-| `zoomTo`, `zoom`     | `follow`             | see the meaning      | `off`, `edge` or `cursor`. The default is the `zoom.follow` option for `zoomTo`, and `cursor` for `zoom`.                                                                            |
-| Camera calls         | `duration`, `easing` | `zoom` options       | Duration and easing of this camera move.                                                                                                                                             |
-| Camera calls         | `wait`               | part of the move     | `true` waits for the end of the camera move, `false` does not wait, and a number is a time. By default the call waits for about a third of the move, so the next action overlaps it. |
-| `goto`               | `typing`             | see the meaning      | `true` shows the URL as typed text in the address bar before the page opens. The default is `true` when the script selects the `browser` frame.                                      |
-| `showUrl`            | `duration`, `wait`   | `2000`, `true`       | Time that the address bar stays large, and whether the call waits for the end.                                                                                                       |
-| `caption`            | `duration`           | from the text        | Time that the caption shows. The default is 1500 plus 55 for each character.                                                                                                         |
-| `caption`            | `wait`               | `false`              | `true` waits for the end of the caption.                                                                                                                                             |
-| `caption`            | `highlight`          | `captions.highlight` | Highlight color of this caption, for the `subtitles` style.                                                                                                                          |
-| `spotlight`          | `duration`, `wait`   | `2000`, `false`      | Time that the spotlight shows, and whether the call waits for the end.                                                                                                               |
-| `spotlight`          | `padding`, `radius`  | `10`, `12`           | Space around the target and corner radius of the lit area, in CSS pixels.                                                                                                            |
+| Calls                 | Option                | Default                         | Meaning                                                                                                                                                                              |
+| --------------------- | --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cursor calls          | `position`            | near the center                 | Position in the target, as fractions of its size: `{ x: 0.5, y: 0.5 }` is the middle. Values below 0 or above 1 are outside the target.                                              |
+| Cursor calls          | `duration`            | from the distance               | Duration of the cursor move.                                                                                                                                                         |
+| Cursor calls          | `timeout`             | `timeout` option                | Time limit of the call.                                                                                                                                                              |
+| Click calls           | `button`              | `left`                          | `left`, `right` or `middle`. `rightClick` always uses `right`.                                                                                                                       |
+| Click calls           | `clickCount`          | `1`                             | Number of presses. `dblclick` always uses 2.                                                                                                                                         |
+| Click calls           | `modifiers`           | none                            | Keys that are down for the click: `Alt`, `Control`, `Meta`, `Shift`.                                                                                                                 |
+| Click calls           | `force`               | `false`                         | `true` skips the actionability check of Playwright.                                                                                                                                  |
+| Click calls           | `afterClick`          | `pacing.afterClick`             | Pause after the press. Use 0 before a `cut`, so that a loading state does not show.                                                                                                  |
+| `hover`               | `hold`                | `450`                           | Time that the cursor stays on the target.                                                                                                                                            |
+| `circle`              | `turns`, `padding`    | about `1.3`, `10`               | Number of turns around the target, and the space between the target and the circle in CSS pixels. Around a large target, the circle is inside it.                                    |
+| `underline`           | `passes`              | `2`                             | Number of passes below the target: 1 goes from left to right, 2 comes back.                                                                                                          |
+| `circle`, `underline` | `duration`, `timeout` | from the size, `timeout` option | Duration of the gesture, and the time limit of the call.                                                                                                                             |
+| `drag`                | `toPosition`          | near the center                 | Position in the destination. `position` is for the source.                                                                                                                           |
+| `drag`                | `dragDuration`        | from the distance               | Duration of the move while the button is down.                                                                                                                                       |
+| `type`                | `into`, `position`    | none                            | Target that the call clicks first, to focus it, and the position of that click.                                                                                                      |
+| `type`                | `delay`, `variance`   | `typing` option                 | Typing rhythm of this call.                                                                                                                                                          |
+| `type`                | `indent`              | `auto`                          | `auto` keeps the indentation of the text, also in editors that indent by themselves. `raw` sends the characters as they are.                                                         |
+| `press`               | `hold`                | none                            | Time that the keys stay down.                                                                                                                                                        |
+| `scroll`              | `at`                  | none                            | Target to which the cursor moves before the scroll.                                                                                                                                  |
+| `scrollTo`            | `block`               | `center`                        | Where the target ends in its scroll container: `start`, `center`, `end` or `nearest`.                                                                                                |
+| `scroll`, `scrollTo`  | `duration`            | from the distance               | Duration of the scroll.                                                                                                                                                              |
+| `zoomTo`              | `level`, `scale`      | none                            | A named zoom level, or a scale. With neither, the camera fits the target plus `padding` in the video.                                                                                |
+| `zoomTo`              | `padding`             | `40`                            | Space around the target, in CSS pixels.                                                                                                                                              |
+| `zoomTo`, `zoom`      | `follow`              | see the meaning                 | `off`, `edge` or `cursor`. The default is the `zoom.follow` option for `zoomTo`, and `cursor` for `zoom`.                                                                            |
+| Camera calls          | `duration`, `easing`  | `zoom` options                  | Duration and easing of this camera move.                                                                                                                                             |
+| Camera calls          | `wait`                | part of the move                | `true` waits for the end of the camera move, `false` does not wait, and a number is a time. By default the call waits for about a third of the move, so the next action overlaps it. |
+| `goto`                | `typing`              | see the meaning                 | `true` shows the URL as typed text in the address bar before the page opens. The default is `true` when the script selects the `browser` frame.                                      |
+| `showUrl`             | `duration`, `wait`    | `2000`, `true`                  | Time that the address bar stays large, and whether the call waits for the end.                                                                                                       |
+| `caption`             | `duration`            | from the text                   | Time that the caption shows. The default is 1500 plus 55 for each character.                                                                                                         |
+| `caption`             | `wait`                | `false`                         | `true` waits for the end of the caption.                                                                                                                                             |
+| `caption`             | `highlight`           | `captions.highlight`            | Highlight color of this caption, for the `subtitles` style.                                                                                                                          |
+| `spotlight`           | `duration`, `wait`    | `2000`, `false`                 | Time that the spotlight shows, and whether the call waits for the end.                                                                                                               |
+| `spotlight`           | `padding`, `radius`   | `10`, `12`                      | Space around the target and corner radius of the lit area, in CSS pixels.                                                                                                            |
 
 ### Environment variables
 

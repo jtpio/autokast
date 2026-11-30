@@ -103,6 +103,7 @@ elements fails, so narrow it.
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cast.click(target)` / `dblclick` / `rightClick`                    | Cursor moves to the target, then presses. Options: `position: { x, y }` as fractions of the target, `modifiers`, `force`.                                                                                                                                                                       |
 | `cast.moveTo(target)` / `cast.hover(target, { hold: 800 })`         | Cursor move without a press. `position` may go outside 0..1, for example `{ x: 0.5, y: -0.2 }` to arrive from above a target without crossing its neighbours.                                                                                                                                   |
+| `cast.circle(target)` / `cast.underline(target)`                    | Gestures that show an element: a loose circle around it, or a move back and forth below a line of text. See "Human cursor".                                                                                                                                                                     |
 | `cast.select(target, values)`                                       | Clicks a native `<select>` and chooses options by value or label. The list does not open: the browser draws it outside the page, where the video cannot show it.                                                                                                                                |
 | `cast.drag(from, to)`                                               | Press on `from`, move, release on `to`. Options: `position` (source), `toPosition` (destination), `dragDuration`.                                                                                                                                                                               |
 | `cast.scrollTo(target)` / `cast.scroll({ y: 400 }, { at: target })` | Smooth scroll. Targets off screen scroll into view by themselves before an action.                                                                                                                                                                                                              |
@@ -231,6 +232,25 @@ subtitles.
   strip on the right. Keep the subject away from these parts.
 - Set `keystrokes.size` to 1.5 when the keycaps show: they are small on a phone otherwise.
 
+**Human cursor**
+
+Use it only when asked for a human, casual or natural cursor, such as the cursor of a person
+who presents a screen while they talk.
+
+- Set `cursor: { human: true }` at the top level of the script. A long move then goes a
+  little past its target and comes back, a path is less regular, and the cursor makes small
+  moves in a wait of 0.9 s or more. Clicks stay exact.
+- The small moves are real mouse moves. In a `cast.wait`, they can close a menu that is
+  open on hover, or show a tooltip. To keep the cursor on an element, use
+  `cast.hover(target, { hold })`: the cursor then stays in that element.
+- When the narration names an element, show it with a gesture: `cast.circle(target)` for an
+  area such as a table or a chart, `cast.underline(target)` for a line of text or a row. For
+  a line that is wider than its text, give a rectangle of the text.
+- Use at most one gesture for each caption, and none while the script types: the hand is on
+  the keyboard then. A gesture takes 1 to 2 s.
+- The contact sheet does not show motion. To check a gesture, look at tiles with a short
+  step: `autokast inspect .autokast/<name> --from 12 --to 14 --every 0.25`.
+
 **Voice**
 
 Use it only when asked for a voice, a narration or sound.
@@ -249,6 +269,27 @@ Use it only when asked for a voice, a narration or sound.
   a sentence or at a comma.
 - The speech clips stay in the session directory, so a new render calls the API only for a
   changed caption. For a different voice or speed, see the `voice` options in the README.
+
+**Voice of the user**
+
+Use it when the user wants their own voice in the video. The user reads the captions into an
+audio file, and the video follows the pace of that speech.
+
+1. Write the captions as a narration: one sentence for each action, with full words and no
+   symbols. Do not add a `cast.wait` for the voice. Record and review the script as usual:
+   `autokast record script.ts --no-render`.
+2. Run `autokast narration .autokast/<name>` and give its lines to the user. Ask for one audio
+   file in which they read the lines in sequence, with the words of the text and a short
+   pause between two lines. All common audio formats are accepted.
+3. Record again with the file: `autokast record script.ts --voice-file narration.m4a`. Each
+   caption then waits until the voice of the caption before it ends, and the video ends after
+   the last voice. This needs the `ELEVENLABS_API_KEY` variable, as the voice does: its key
+   must have the permission for forced alignment.
+4. Read the warnings of the render. For a line that the audio does not say, ask the user to
+   record the voice again, or change the caption to the words that they said. For a voice
+   that starts late, record the script again.
+5. Make the final recording with the same flag and `--set capture.mode=frame-perfect`. After
+   a change of a caption, do steps 1 to 3 again, with a new audio file.
 
 **State**
 

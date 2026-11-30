@@ -23,6 +23,7 @@ describe('resolveOptions', () => {
       curvature: 0.2,
       minDuration: 220,
       maxDuration: 1000,
+      human: false,
     });
     assert.deepEqual(options.typing, { delay: 45, variance: 0.35 });
     assert.deepEqual(options.pacing, {

@@ -19,7 +19,7 @@ export const DEFAULTS = {
   viewport: { width: 1280, height: 720 },
   deviceScaleFactor: 2,
   capture: { mode: 'realtime', fps: 60, clockLead: 600_000, format: 'jpeg', quality: 92 },
-  cursor: { speed: 1, curvature: 0.2, minDuration: 220, maxDuration: 1000 },
+  cursor: { speed: 1, curvature: 0.2, minDuration: 220, maxDuration: 1000, human: false },
   typing: { delay: 45, variance: 0.35 },
   pacing: {
     startDelay: 400,
