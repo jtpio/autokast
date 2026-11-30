@@ -2,8 +2,6 @@
 
 Automated, polished screencasts of web apps. Built for agents.
 
-<!-- Demo video: upload the README demo to GitHub and put its link on the next line. -->
-
 https://github.com/user-attachments/assets/086be325-b794-4391-9ec5-87e619862c43
 
 You write a short script that says what happens on the page and where the camera looks.
@@ -51,8 +49,7 @@ It works with anything that opens in a browser.
       The cursor moves as in a live demo, and circles or underlines an element.
     </td>
     <td valign="top">
-      <!-- Upload examples/jupyterlab-tabs.ts as a video to GitHub and put its link in src. -->
-      <video src="https://github.com/user-attachments/assets/REPLACE-WITH-THE-TABS-VIDEO" width="100%" controls></video>
+      <video src="https://github.com/user-attachments/assets/22e76702-fd2e-422a-bfc1-b8a4089ed696" width="100%" controls></video>
       <b><a href="examples/jupyterlab-tabs.ts">Browser tabs</a>.</b>
       The app opens a new tab, and the cursor clicks the tab strip to switch and close tabs.
     </td>
