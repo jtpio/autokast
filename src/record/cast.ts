@@ -853,7 +853,7 @@ export class Director implements Cast {
     const t = this.timeline.now();
     try {
       const result = await action();
-      // A tab that the action opened is the active tab for the next call.
+      // A tab that the page closed during the action is gone for the next call.
       await this.browserTabs.idle();
       this.lastCall = `cast.${call}`;
       return result;

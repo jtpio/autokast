@@ -512,11 +512,15 @@ export class Compositor {
     }
     ctx.restore();
 
-    // The cursor and the clicks can be on the browser frame too: on a tab, for example.
+    // A click on a tab puts the cursor on the browser frame: it then shows over the frame.
+    // Otherwise the page clips it, as without tabs.
+    const above = input.cursor?.y ?? 0;
+    const overFrame = above < 0 || input.clicks.some(({ mark }) => mark.y < 0);
     ctx.save();
     ctx.setTransform(fa, 0, 0, fa, fe, ff);
     ctx.beginPath();
-    ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
+    if (overFrame) ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
+    else ctx.roundRect(c.x, c.y, c.width, c.height, L.bar > 0 ? [0, 0, rr, rr] : rr);
     ctx.clip();
     for (const { mark, age } of input.clicks) {
       const color = this.clickColor(mark);

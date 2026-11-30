@@ -81,8 +81,9 @@ export interface TabClaim {
 }
 
 /**
- * The tabs of the browser window. A tab that the page opens becomes the active tab, as in
- * a browser, and the capture follows the active tab.
+ * The tabs of the browser window: the first page and the tabs that the script opens. The
+ * capture follows the active tab. A page that the app opens without `cast.newTab` stays out
+ * of the video, so that scripts without tabs record as before.
  */
 export class Tabs {
   private readonly context: BrowserContext;
@@ -131,8 +132,6 @@ export class Tabs {
       if (claim) {
         this.claim = undefined;
         claim(opened);
-      } else if (!this.stopped) {
-        void this.open(opened).catch(() => {});
       }
     });
   }

@@ -128,11 +128,12 @@ A target is a Playwright locator, a selector, a point or a rectangle.
 Use `cast` for every action that the viewer must see. `cast.page` is the Playwright page, for
 waits and for reading state. Most calls take options: see [Call options](#call-options).
 
-A page that the app opens in a new tab becomes the active tab, as in a browser: the video
-shows it, and `cast.page` is then its page. Wrap the action in `cast.newTab(fn)` to remove the
-load of the tab from the video and to get its page. The browser frame then shows a tab strip,
-and the cursor clicks it as a person does: `switchTab` clicks the tab, `closeTab` clicks its
-close button, and `newTab(url)` clicks the new tab button before it types the URL:
+Tabs are opt-in. A page that the app opens in a new tab stays out of the video, and the
+script continues on the same page. To show the new tab, wrap the action in `cast.newTab(fn)`:
+the video shows the tab without its load, and `cast.page` is then its page. The browser frame
+then shows a tab strip, and the cursor clicks it as a person does: `switchTab` clicks the tab,
+`closeTab` clicks its close button, and `newTab(url)` clicks the new tab button before it
+types the URL:
 
 ```ts
 const docs = await cast.newTab(() => cast.click(page.getByRole('link', { name: 'Docs' })));

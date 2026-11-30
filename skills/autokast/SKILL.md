@@ -187,7 +187,8 @@ moment has motion or something new to read.
   field, before the page opens. When the page changes its own URL (a redirect, a new query),
   call `cast.showUrl()` to make the address bar larger for a moment. A zoomed shot hides the
   toolbar, so stay in the full view while the viewer must read the URL.
-- When the app opens a page in a new tab, wrap the action in `cast.newTab(fn)`:
+- A page that the app opens in a new tab stays out of the video unless the action is wrapped
+  in `cast.newTab(fn)`:
   `const docs = await cast.newTab(() => cast.click(link))`. The video shows the new tab and
   cuts its load, and `cast.page` is then `docs`. Then cut the wait for the content, as after
   `cast.goto`. A locator of a page that is not in the active tab fails: make targets from

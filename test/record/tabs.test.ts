@@ -93,19 +93,19 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
           await cast.wait(300);
           cast.marker('home');
           await assert.rejects(cast.click(docs.locator('body')), /not in the active tab/);
-          // Without cast.newTab, the new tab becomes the active tab by itself.
+          // Without cast.newTab, a tab that the page opens stays out of the video.
           await cast.click('#news');
-          await cast.page.waitForURL(`${server.url}/news`);
           await cast.wait(300);
           cast.marker('news');
+          assert.equal(cast.page, home);
           assert.deepEqual(
             cast.tabs.map((p) => new URL(p.url()).pathname),
-            ['/', '/docs', '/news'],
+            ['/', '/docs'],
           );
-          await cast.closeTab();
+          await cast.closeTab(1);
           assert.equal(cast.page, home);
           await cast.newTab(`${server.url}/docs`);
-          assert.equal(cast.tabs.length, 3);
+          assert.equal(cast.tabs.length, 2);
           await cast.wait(300);
           cast.marker('typed');
         },
@@ -114,7 +114,7 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
         session.events.find((e) => e.type === 'marker' && e.label === label)!.t;
       assert.deepEqual(await colorAt(session, at('docs')), [0, 0, 256]);
       assert.deepEqual(await colorAt(session, at('home')), [256, 0, 0]);
-      assert.deepEqual(await colorAt(session, at('news')), [0, 160, 0]);
+      assert.deepEqual(await colorAt(session, at('news')), [256, 0, 0]);
       assert.deepEqual(await colorAt(session, at('typed')), [0, 0, 256]);
 
       const events = tabEvents(session);
@@ -125,18 +125,15 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
         ['open', 0, 0],
         ['open', 1, 1],
         ['select', 0],
-        ['open', 2, 2],
-        ['select', 0],
-        ['close', 2],
-        ['open', 3, 2],
+        ['close', 1],
+        ['open', 2, 1],
       ]);
       const titles = (tab: number) =>
         events.filter((e) => e.tab === tab && e.title !== undefined).map((e) => e.title);
       assert.deepEqual(titles(0), ['Home']);
       assert.equal(titles(1).at(-1), 'Docs ready');
-      assert.deepEqual(titles(2), ['News']);
-      assert.equal(titles(3)[0], 'New Tab');
-      assert.equal(titles(3).at(-1), 'Docs ready');
+      assert.equal(titles(2)[0], 'New Tab');
+      assert.equal(titles(2).at(-1), 'Docs ready');
       const urls = session.events.filter((e) => e.type === 'url').map((e) => e.url);
       assert.equal(urls.at(-1), `${server.url}/docs`);
       // The load of each new tab is cut from the video.
@@ -149,7 +146,7 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
         clicks.map((e) => [e.control, e.tab]),
         [
           ['tab', 0],
-          ['close', 2],
+          ['close', 1],
           ['new', undefined],
         ],
       );
