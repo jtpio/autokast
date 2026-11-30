@@ -46,8 +46,7 @@ It works with anything that opens in a browser.
   </tr>
   <tr>
     <td valign="top">
-      <!-- Upload the video of examples/orbit-human.ts to GitHub and put its link here. -->
-      <video src="TODO" width="100%" controls></video>
+      <video src="https://github.com/user-attachments/assets/0744194b-3637-4dfc-8a38-6e11b6693dee" width="100%" controls></video>
       <b><a href="examples/orbit-human.ts">Human cursor</a>.</b>
       The cursor moves as in a live demo, and circles or underlines an element.
     </td>
