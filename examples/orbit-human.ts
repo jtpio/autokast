@@ -10,7 +10,7 @@ export default defineScreencast({
   url: process.env.ORBIT_URL ?? 'http://localhost:4173',
   colorScheme: 'light',
   cursor: { start: { x: 900, y: 600 }, human: true },
-  render: { preset: 'plain' },
+  render: { background: 'dune' },
 
   async setup({ page }) {
     await page.getByTestId('card-ORB-118').waitFor();
