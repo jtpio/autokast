@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from 'playwright';
+import type { TabView } from '../render/browser.ts';
 import type { TabEvent, TimelineEvent } from '../types.ts';
 
 const TITLE_BINDING = '__autokastTitle';
@@ -160,6 +161,23 @@ export class Tabs {
   }
 
   /**
+   * The tabs as the tab strip shows them at rest.
+   */
+  views(): TabView[] {
+    const active = this.recent[this.recent.length - 1];
+    return this.order.map((tab) => ({
+      id: tab.id,
+      title: tab.title,
+      size: 1,
+      active: tab === active ? 1 : 0,
+    }));
+  }
+
+  idOf(page: Page): number | undefined {
+    return this.find(page)?.id;
+  }
+
+  /**
    * Takes the next page that opens, so that it does not become a tab by itself.
    */
   expect(): TabClaim {
@@ -310,7 +328,8 @@ export class Tabs {
         : { type: 'tab', t, action, tab: tab.id };
     tab.shown = true;
     host.push(event);
-    host.push({ type: 'url', t, url: tab.url });
+    // A new empty tab has an empty address bar, as in a browser.
+    host.push({ type: 'url', t, url: tab.url === 'about:blank' ? '' : tab.url });
   }
 
   private async removeTab(tab: Tab): Promise<void> {

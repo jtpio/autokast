@@ -1,5 +1,5 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { CursorStyle, Rect, Size, SpotlightEvent } from '../types.ts';
+import type { CursorStyle, Point, Rect, Size, SpotlightEvent } from '../types.ts';
 import type { CameraState } from './camera.ts';
 import { luminance, parseColor, rgba, type Rgba } from './color.ts';
 import {
@@ -43,7 +43,9 @@ import {
   TAB_INSET,
   TAB_STRIP,
   tabColors,
+  tabControlPoint,
   type Address,
+  type TabControl,
   type TabView,
 } from './browser.ts';
 
@@ -105,6 +107,39 @@ export function useRestImage(layout: Layout, imageWidth: number, ks: number): bo
 export function restImageSize(layout: Layout, frameSize: Size): Size {
   const width = Math.round(layout.content.width);
   return { width, height: Math.max(1, Math.round((width * frameSize.height) / frameSize.width)) };
+}
+
+/**
+ * First free x on the bar after the window buttons.
+ */
+function barLeft(layout: Layout): number {
+  return layout.window.x + 67.6 * layout.unit;
+}
+
+/**
+ * The tab strip of the browser frame, at the top of the window.
+ */
+function tabStripRow(layout: Layout): Rect {
+  const w = layout.window;
+  return { x: w.x, y: w.y, width: w.width, height: TAB_STRIP * layout.unit };
+}
+
+/**
+ * Middle of a control of the tab strip in viewport pixels, at rest: above the page, so
+ * `y` is below 0. Undefined when the frame has no tab strip or does not show the control.
+ */
+export function tabControlAt(
+  options: ResolvedOptions,
+  layout: Layout,
+  tabs: TabView[],
+  control: TabControl,
+): Point | undefined {
+  if (options.frame.chrome !== 'browser' || !options.frame.tabs) return undefined;
+  const row = tabStripRow(layout);
+  const point = tabControlPoint(row, layout.unit, barLeft(layout), tabs, control);
+  if (!point) return undefined;
+  const { content, k } = layout;
+  return { x: (point.x - content.x) / k, y: (point.y - content.y) / k };
 }
 
 /**
@@ -475,6 +510,14 @@ export class Compositor {
       const vp = { x: 0, y: 0, ...L.viewport };
       for (const sp of input.spotlights) drawSpotlight(ctx, sp.event, sp.amount, vp, L.unit);
     }
+    ctx.restore();
+
+    // The cursor and the clicks can be on the browser frame too: on a tab, for example.
+    ctx.save();
+    ctx.setTransform(fa, 0, 0, fa, fe, ff);
+    ctx.beginPath();
+    ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
+    ctx.clip();
     for (const { mark, age } of input.clicks) {
       const color = this.clickColor(mark);
       const scale = s * st.scale * L.unit;
@@ -853,13 +896,6 @@ export class Compositor {
   }
 
   /**
-   * First free x on the bar after the window buttons.
-   */
-  private barLeft(): number {
-    return this.layout.window.x + 67.6 * this.layout.unit;
-  }
-
-  /**
    * The toolbar row of the browser frame, below the tab strip if there is one, and the
    * first free x on it.
    */
@@ -867,7 +903,7 @@ export class Compositor {
     const L = this.layout;
     const w = L.window;
     if (!this.options.frame.tabs) {
-      return { row: { x: w.x, y: w.y, width: w.width, height: L.bar }, left: this.barLeft() };
+      return { row: { x: w.x, y: w.y, width: w.width, height: L.bar }, left: barLeft(L) };
     }
     const strip = TAB_STRIP * L.unit;
     return {
@@ -917,8 +953,7 @@ export class Compositor {
     });
     if (browser) {
       if (strip > 0) {
-        const row = { x: w.x, y: w.y, width: w.width, height: strip };
-        drawTabStrip(ctx, row, u, dark, this.barLeft(), tabs ?? []);
+        drawTabStrip(ctx, tabStripRow(L), u, dark, barLeft(L), tabs ?? []);
       }
       const none = { host: '', path: '', focus: 0 };
       const { row, left } = this.toolbar();

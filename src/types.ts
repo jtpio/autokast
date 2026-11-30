@@ -213,6 +213,22 @@ export interface TabEvent {
 }
 
 /**
+ * A click on a control of the browser frame: a tab, the close button of a tab, or the
+ * button that opens a new tab. The cursor goes to the control from `t` and is on it from
+ * `at`, at `x`, `y`: viewport pixels, above the page, where the layout of the script draws
+ * the control. The render moves the cursor to the place where its own layout draws it.
+ */
+export interface ChromeClickEvent {
+  type: 'chromeClick';
+  t: number;
+  at: number;
+  control: 'tab' | 'close' | 'new';
+  tab?: number;
+  x: number;
+  y: number;
+}
+
+/**
  * One Cast call with its start and end time, for inspection and debugging.
  */
 export interface ActionEvent {
@@ -234,7 +250,8 @@ export type TimelineEvent =
   | SpotlightEvent
   | MarkerEvent
   | UrlEvent
-  | TabEvent;
+  | TabEvent
+  | ChromeClickEvent;
 
 /**
  * The content of `session.json`.

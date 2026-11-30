@@ -124,13 +124,18 @@ waits and for reading state. Most calls take options: see [Call options](#call-o
 
 A page that the app opens in a new tab becomes the active tab, as in a browser: the video
 shows it, and `cast.page` is then its page. Wrap the action in `cast.newTab(fn)` to remove the
-load of the tab from the video and to get its page. The browser frame then shows a tab strip:
+load of the tab from the video and to get its page. The browser frame then shows a tab strip,
+and the cursor clicks it as a person does: `switchTab` clicks the tab, `closeTab` clicks its
+close button, and `newTab(url)` clicks the new tab button before it types the URL:
 
 ```ts
 const docs = await cast.newTab(() => cast.click(page.getByRole('link', { name: 'Docs' })));
 await cast.click(docs.getByRole('link', { name: 'Install' }));
 await cast.switchTab(0);
+await cast.closeTab(1);
 ```
+
+Without the browser frame, these calls change the tab at once, with no click.
 
 A script can also have a `setup({ page })` function. It runs after the page opens and before
 the recording starts: use it to log in, to prepare data or to wait for the app.

@@ -17,7 +17,7 @@ import {
   type CameraTrack,
   type FitRegion,
 } from './camera.ts';
-import { addressAt, tabsAt } from './browser.ts';
+import { addressAt, placeChromeClicks, tabsAt } from './browser.ts';
 import {
   bandAt,
   bandTrack,
@@ -29,6 +29,7 @@ import {
 } from './captions.ts';
 import {
   computeLayout,
+  tabControlAt,
   useRestImage,
   type CursorFrame,
   type FrameInput,
@@ -134,8 +135,22 @@ export function buildScene(
   if (extraTime !== undefined && !times.includes(extraTime)) {
     times = Float64Array.from([...times, extraTime].sort((a, b) => a - b));
   }
-  const events = timedEvents(session.events, map);
-  const cursor = computeCursor(times, session.cursor, session.events, map, resolved.cursor);
+  const layout = computeLayout(resolved, session.viewport);
+  const tabEvents = timedEvents(session.events, map).filter(
+    (e): e is TimedEvent<TabEvent> => e.type === 'tab',
+  );
+  // Without a tab strip, a click on a tab goes to the top edge of the page.
+  const placed = placeChromeClicks(
+    session.cursor,
+    session.events,
+    (click) =>
+      tabControlAt(resolved, layout, tabsAt(tabEvents, map.toOutput(click.at)), click) ?? {
+        x: click.x,
+        y: 2,
+      },
+  );
+  const events = timedEvents(placed.events, map);
+  const cursor = computeCursor(times, placed.cursor, placed.events, map, resolved.cursor);
   let zooms = resolved.zoom.enabled
     ? events.filter((e): e is TimedEvent<ZoomEvent> => e.type === 'zoom')
     : [];
@@ -152,7 +167,6 @@ export function buildScene(
       resolved.zoom.duration,
     );
   }
-  const layout = computeLayout(resolved, session.viewport);
   const said = events
     .filter((e): e is TimedEvent<CaptionEvent> => e.type === 'caption' && e.text.trim() !== '')
     .sort((a, b) => a.out - b.out);
@@ -216,7 +230,7 @@ export function buildScene(
     voiceWarnings: voice.warnings,
     keys,
     urls: events.filter((e): e is TimedEvent<UrlEvent> => e.type === 'url'),
-    tabs: events.filter((e): e is TimedEvent<TabEvent> => e.type === 'tab'),
+    tabs: tabEvents,
     band,
     bandOpen: bandTrack(times, groups),
     frameIndex,

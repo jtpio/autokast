@@ -456,7 +456,9 @@ export function autoZoomEvents(
   const lead = 300;
   const acts: { out: number; t: number; x: number; y: number }[] = [];
   for (const e of events) {
-    if (e.type === 'mouseDown' && (e as MouseButtonEvent).button === 'left') {
+    // A click above the page is on the browser frame, which a zoom on the page cannot show.
+    const button = e as MouseButtonEvent;
+    if (e.type === 'mouseDown' && button.button === 'left' && button.y >= 0) {
       acts.push({ out: e.out, t: e.t, x: (e as MouseButtonEvent).x, y: (e as MouseButtonEvent).y });
     } else if (e.type === 'key' && (e as KeyEvent).kind === 'text') {
       acts.push({ out: e.out, t: e.t, ...cursorAt(e.out) });

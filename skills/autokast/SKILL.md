@@ -111,8 +111,8 @@ elements fails, so narrow it.
 | `cast.press('Shift+Enter')`                                         | Key combination (Playwright key names).                                                                                                                                                                                                                                                         |
 | `cast.goto(url)`                                                    | Opens a URL and removes the load from the video. With the browser frame, the address bar first shows the URL as typed text.                                                                                                                                                                     |
 | `cast.showUrl({ duration })`                                        | Browser frame only: makes the address bar larger for a moment (default 2 s), so that the viewer can read the URL.                                                                                                                                                                               |
-| `cast.newTab(fn)` / `cast.newTab(url)`                              | Opens a tab and continues in it: `fn` makes the page open it (a click on a `target="_blank"` link), or a URL is typed in the address bar of an empty tab. Removes the load from the video. Resolves with the page of the tab.                                                                   |
-| `cast.switchTab(0)` / `cast.closeTab()`                             | Selects a tab (its position in the tab strip, or its page), or closes a tab (default: the active one; the tab that was active before it is then active). `cast.tabs` lists the pages of the tabs.                                                                                               |
+| `cast.newTab(fn)` / `cast.newTab(url)`                              | Opens a tab and continues in it: `fn` makes the page open it (a click on a `target="_blank"` link), or the cursor clicks the new tab button and the URL is typed in the address bar. Removes the load from the video. Resolves with the page of the tab.                                        |
+| `cast.switchTab(0)` / `cast.closeTab()`                             | The cursor clicks a tab (its position in the tab strip, or its page), or the close button of a tab (default: the active one; the tab that was active before it is then active). `cast.tabs` lists the pages of the tabs.                                                                        |
 | `cast.zoomTo(target, { level, scale, padding, follow })`            | Frames a target. `level` is a named zoom level (`wide`, `medium`, `close`), `scale` a number; with neither, the target plus `padding` fills the view. `follow` is `off`, `edge` or `cursor`. The next action overlaps the move; `wait: true` waits for its end.                                 |
 | `cast.zoom(level)`                                                  | Zooms on the cursor, to a level name or a number, and the camera then travels with the cursor. Use it to guide the eye across the interface without a fixed target.                                                                                                                             |
 | `cast.zoomOut()`                                                    | Back to the full view.                                                                                                                                                                                                                                                                          |
@@ -189,10 +189,14 @@ moment has motion or something new to read.
   toolbar, so stay in the full view while the viewer must read the URL.
 - When the app opens a page in a new tab, wrap the action in `cast.newTab(fn)`:
   `const docs = await cast.newTab(() => cast.click(link))`. The video shows the new tab and
-  cuts its load, and `cast.page` is then `docs`. With the browser frame, a tab strip shows
-  the tabs. `cast.switchTab(0)` goes back to the first tab. A locator of a page that is not
-  in the active tab fails: make targets from `cast.page`, not from a `page` variable of an
-  earlier tab.
+  cuts its load, and `cast.page` is then `docs`. Then cut the wait for the content, as after
+  `cast.goto`. A locator of a page that is not in the active tab fails: make targets from
+  `cast.page`, not from a `page` variable of an earlier tab.
+- With the browser frame, a tab strip shows the tabs, and the cursor clicks it as a person
+  does: `cast.switchTab(0)` clicks the first tab, `cast.closeTab()` clicks the close button
+  of the active tab, and `cast.newTab(url)` clicks the new tab button, then types the URL.
+  The tab strip is above the page: call `cast.zoomOut({ wait: true })` first in a zoomed
+  shot. Without the browser frame, these calls change the tab at once.
 
 **Captions**
 

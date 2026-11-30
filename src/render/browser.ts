@@ -1,5 +1,14 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
-import type { Rect, TabEvent, UrlEvent } from '../types.ts';
+import type {
+  ChromeClickEvent,
+  CursorSample,
+  MouseButtonEvent,
+  Point,
+  Rect,
+  TabEvent,
+  TimelineEvent,
+  UrlEvent,
+} from '../types.ts';
 import { clamp, easing, smoothstep } from './easing.ts';
 import type { TimedEvent } from './timeline.ts';
 
@@ -359,12 +368,73 @@ export function tabsAt(events: TimedEvent<TabEvent>[], t: number): TabView[] {
 }
 
 /**
- * Width of a tab at full size: the width of a browser tab, smaller when many tabs share
- * the strip.
+ * A control of the tab strip: a tab, the close button of a tab, or the new tab button.
  */
-function tabWidth(room: number, tabs: TabView[], unit: number): number {
+export type TabControl = Pick<ChromeClickEvent, 'control' | 'tab'>;
+
+/**
+ * Places in the tab strip `row`, from `left`: the x and width of each tab, the x of the
+ * button that opens a new tab, and the top, bottom and middle of the tabs.
+ */
+interface StripPlaces {
+  tabs: { x: number; width: number }[];
+  plus: number;
+  top: number;
+  bottom: number;
+  cy: number;
+}
+
+function stripPlaces(row: Rect, unit: number, left: number, tabs: TabView[]): StripPlaces {
+  const u = unit;
+  const top = row.y + TAB_INSET * u;
+  const bottom = row.y + row.height;
+  const start = left + 10 * u;
+  const room = row.x + row.width - start - 56 * u;
+  // A tab has the width of a browser tab, and less when many tabs share the strip.
   const count = tabs.reduce((sum, tab) => sum + tab.size, 0);
-  return clamp(room / Math.max(1, count), 72 * unit, 256 * unit);
+  const full = clamp(room / Math.max(1, count), 72 * u, 256 * u);
+  const places: StripPlaces['tabs'] = [];
+  let x = start;
+  for (const tab of tabs) {
+    places.push({ x, width: full * tab.size });
+    x += full * tab.size;
+  }
+  return { tabs: places, plus: x + 20 * u, top, bottom, cy: (top + bottom) / 2 };
+}
+
+/**
+ * True when a tab shows its close button: the active tab, and a tab that is wide enough.
+ */
+function showsClose(width: number, active: number, unit: number): boolean {
+  return width > 110 * unit || (active >= 0.5 && width > 48 * unit);
+}
+
+/**
+ * Middle of a control of the tab strip, in the units of `row`. Undefined when the strip
+ * does not show the control.
+ */
+export function tabControlPoint(
+  row: Rect,
+  unit: number,
+  left: number,
+  tabs: TabView[],
+  control: TabControl,
+): { x: number; y: number } | undefined {
+  const places = stripPlaces(row, unit, left, tabs);
+  if (control.control === 'new') {
+    return { x: places.plus, y: places.cy };
+  }
+  const i = tabs.findIndex((tab) => tab.id === control.tab);
+  if (i < 0) {
+    return undefined;
+  }
+  const { x, width } = places.tabs[i];
+  if (control.control === 'tab') {
+    return { x: x + width / 2, y: places.cy };
+  }
+  return showsClose(width, tabs[i].active, unit)
+    ? { x: x + width - 18 * unit, y: places.cy }
+    : undefined;
 }
 
 /**
@@ -426,17 +496,7 @@ export function drawTabStrip(
 ): void {
   const u = unit;
   const theme = THEMES[dark ? 'dark' : 'light'];
-  const top = row.y + TAB_INSET * u;
-  const bottom = row.y + row.height;
-  const start = left + 10 * u;
-  const room = row.x + row.width - start - 56 * u;
-  const full = tabWidth(room, tabs, u);
-  const places: number[] = [];
-  let x = start;
-  for (const tab of tabs) {
-    places.push(x);
-    x += full * tab.size;
-  }
+  const { tabs: places, plus, top, bottom, cy } = stripPlaces(row, u, left, tabs);
   ctx.save();
   // Separators between two tabs that do not look active.
   ctx.fillStyle = theme.tabLine;
@@ -446,13 +506,12 @@ export function drawTabStrip(
     const alpha = (1 - tab.active) * (1 - next.active) * Math.min(tab.size, next.size);
     if (alpha <= 0) return;
     ctx.globalAlpha = alpha;
-    ctx.fillRect(places[i + 1] - 0.5 * u, top + 8 * u, u, bottom - top - 16 * u);
+    ctx.fillRect(places[i + 1].x - 0.5 * u, top + 8 * u, u, bottom - top - 16 * u);
   });
   ctx.globalAlpha = 1;
   tabs.forEach((tab, i) => {
-    const width = full * tab.size;
+    const { x: x0, width } = places[i];
     if (width < 1) return;
-    const x0 = places[i];
     if (tab.active > 0) {
       ctx.globalAlpha = tab.active;
       ctx.fillStyle = theme.toolbar;
@@ -465,9 +524,8 @@ export function drawTabStrip(
     ctx.rect(x0, top, width, bottom - top);
     ctx.clip();
     ctx.globalAlpha = smoothstep(0.35, 1, tab.size);
-    const cy = (top + bottom) / 2;
     drawGlobe(ctx, x0 + 22 * u, cy, u, theme.icon);
-    const close = width > 110 * u;
+    const close = showsClose(width, tab.active, u);
     ctx.font = `500 ${13 * u}px Inter, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -495,8 +553,8 @@ export function drawTabStrip(
     ctx.restore();
   });
   // The button that opens a new tab.
-  const px = x + 20 * u;
-  const py = (top + bottom) / 2;
+  const px = plus;
+  const py = cy;
   const arm = 6.5 * u;
   ctx.strokeStyle = theme.icon;
   ctx.lineWidth = 1.6 * u;
@@ -508,4 +566,79 @@ export function drawTabStrip(
   ctx.lineTo(px, py + arm);
   ctx.stroke();
   ctx.restore();
+}
+
+/**
+ * Longest time between two cursor samples of one move, in milliseconds.
+ */
+const MOVE_GAP = 60;
+
+/**
+ * Moves the clicks on the browser frame to the place where this render draws each control
+ * (`place`). The recording put the cursor where the layout of the script draws it: another
+ * output size or padding moves the controls. The correction grows while the cursor comes
+ * to the control and goes away during its next move. Times are record times.
+ */
+export function placeChromeClicks(
+  cursor: CursorSample[],
+  events: TimelineEvent[],
+  place: (event: ChromeClickEvent) => Point,
+): { cursor: CursorSample[]; events: TimelineEvent[] } {
+  const clicks = events.filter((e): e is ChromeClickEvent => e.type === 'chromeClick');
+  const shifts = clicks
+    .map((click) => {
+      const to = place(click);
+      return { click, dx: to.x - click.x, dy: to.y - click.y };
+    })
+    .filter(({ dx, dy }) => Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01);
+  if (shifts.length === 0) return { cursor, events };
+  const samples = cursor.map((sample) => ({ ...sample }));
+  const moved = events.map((e) => ({ ...e }));
+  for (const { click, dx, dy } of shifts) {
+    const away = (p: Point) => Math.hypot(p.x - click.x, p.y - click.y);
+    const weights = new Map<number, number>();
+    // The way in: the share of the distance to the control that the cursor has done.
+    const from = cursor.findLast((s) => s.t <= click.t) ?? cursor.find((s) => s.t >= click.t);
+    const reach = from ? away(from) : 0;
+    cursor.forEach((s, i) => {
+      if (s.t >= click.t && s.t <= click.at) {
+        weights.set(i, reach > 0 ? clamp(1 - away(s) / reach, 0, 1) : 1);
+      }
+    });
+    // On the control, then the way out: the next move, until the cursor stops.
+    const leave = cursor.findIndex((s) => s.t > click.at && away(s) > 0.5);
+    let stop = leave;
+    while (
+      stop >= 0 &&
+      stop + 1 < cursor.length &&
+      cursor[stop + 1].t - cursor[stop].t <= MOVE_GAP
+    ) {
+      stop++;
+    }
+    const exit = stop >= 0 ? away(cursor[stop]) : 0;
+    cursor.forEach((s, i) => {
+      if (s.t > click.at && (leave < 0 || i < leave)) weights.set(i, 1);
+      else if (leave >= 0 && i >= leave && i <= stop) {
+        weights.set(i, exit > 0 ? clamp(1 - away(s) / exit, 0, 1) : 0);
+      }
+    });
+    for (const [i, w] of weights) {
+      samples[i].x += dx * w;
+      samples[i].y += dy * w;
+    }
+    const until = leave >= 0 ? cursor[leave].t : Infinity;
+    moved.forEach((e, i) => {
+      const button = events[i] as MouseButtonEvent;
+      if (
+        (button.type === 'mouseDown' || button.type === 'mouseUp') &&
+        button.t >= click.at &&
+        button.t < until &&
+        away(button) < 0.5
+      ) {
+        (e as MouseButtonEvent).x += dx;
+        (e as MouseButtonEvent).y += dy;
+      }
+    });
+  }
+  return { cursor: samples, events: moved };
 }

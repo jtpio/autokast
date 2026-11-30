@@ -1,4 +1,11 @@
 import type { Locator, Page } from 'playwright';
+import { BACKGROUND_PRESETS } from '../render/background.ts';
+import type { TabControl } from '../render/browser.ts';
+import { computeLayout, tabControlAt, type Layout } from '../render/compositor.ts';
+import {
+  resolveOptions as resolveRenderOptions,
+  type ResolvedOptions as RenderResolved,
+} from '../render/defaults.ts';
 import {
   speechReader,
   VOICE_GAP,
@@ -20,6 +27,7 @@ import type {
   Point,
   Rect,
   ScrollOptions,
+  Session,
   ScrollToOptions,
   ShowUrlOptions,
   Size,
@@ -42,6 +50,7 @@ import {
   easeInOutCubic,
   humanMove,
   moveDuration,
+  type Bounds,
   moveEase,
   scrollDuration,
   typingDelay,
@@ -142,6 +151,21 @@ function intersect(a: Rect, b: Rect): Rect | undefined {
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : undefined;
 }
 
+/**
+ * `bounds` grown to hold `point`.
+ */
+function withPoint(bounds: Bounds, point: Point): Bounds {
+  const { x = 0, y = 0, width, height } = bounds;
+  const left = Math.min(x, point.x);
+  const top = Math.min(y, point.y);
+  return {
+    x: left,
+    y: top,
+    width: Math.max(x + width, point.x) - left,
+    height: Math.max(y + height, point.y) - top,
+  };
+}
+
 function withoutUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
@@ -223,6 +247,10 @@ export class Director implements Cast {
    * Output time at which the voice of the last caption ends.
    */
   private voiceEnd = 0;
+  /**
+   * The layout of the render options of the script, for the places of the tab strip.
+   */
+  private frameLayout?: { options: RenderResolved; layout: Layout };
 
   constructor(context: DirectorContext) {
     this.browserTabs = context.tabs;
@@ -324,7 +352,8 @@ export class Director implements Cast {
    * keeps it in a rectangle.
    */
   async rest(ms: number, within?: Rect): Promise<void> {
-    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min)) {
+    const onPage = this.insideViewport(this.position);
+    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min) || !onPage) {
       await this.pace.sleep(ms);
       return;
     }
@@ -632,7 +661,7 @@ export class Director implements Cast {
         });
       }
       const target = new URL(open, this.page.url()).href;
-      const page = await this.cutOut(() => this.browserTabs.create());
+      const page = await this.clickTabStrip({ control: 'new' }, () => this.browserTabs.create());
       if (this.region !== 'cut' && (options.typing ?? this.browserFrame)) {
         await this.typeAddress(target);
       }
@@ -646,15 +675,99 @@ export class Director implements Cast {
 
   switchTab(tab: number | Page): Promise<void> {
     const call = `switchTab(${typeof tab === 'number' ? tab : 'page'})`;
-    // The capture needs a moment to move to the other page: the cut hides it.
-    return this.step(call, () => this.cutOut(() => this.browserTabs.select(this.tabPage(tab))));
+    return this.step(call, async () => {
+      const page = this.tabPage(tab);
+      if (page === this.page) {
+        return;
+      }
+      const control = { control: 'tab' as const, tab: this.browserTabs.idOf(page) };
+      await this.clickTabStrip(control, () => this.browserTabs.select(page));
+    });
   }
 
   closeTab(tab?: number | Page): Promise<void> {
     const call = `closeTab(${tab === undefined ? '' : typeof tab === 'number' ? tab : 'page'})`;
-    return this.step(call, () =>
-      this.cutOut(() => this.browserTabs.close(this.tabPage(tab ?? this.page))),
-    );
+    return this.step(call, async () => {
+      const page = this.tabPage(tab ?? this.page);
+      if (this.browserTabs.pages.length === 1) {
+        throw new Error('cast.closeTab() cannot close the last tab.');
+      }
+      const control = { control: 'close' as const, tab: this.browserTabs.idOf(page) };
+      await this.clickTabStrip(control, () => this.browserTabs.close(page));
+    });
+  }
+
+  /**
+   * Moves the cursor to a control of the tab strip and clicks it, as a person does in a
+   * browser. `act` runs in a cut, because the capture needs a moment to show another page:
+   * at the press on a tab, and at the release on a button. Without a tab strip in the
+   * video, `act` runs at once.
+   */
+  private async clickTabStrip<T>(control: TabControl, act: () => Promise<T>): Promise<T> {
+    const point = this.tabControl(control);
+    if (!point) {
+      return this.cutOut(act);
+    }
+    const start = this.timeline.now();
+    // Along the tab strip, a hand moves nearly straight: a curve would dip into the page.
+    const along = !this.insideViewport(this.position);
+    const curvature = this.options.cursor.curvature * (along ? 0.15 : 1);
+    // The path can leave the page up to a little above the middle of the tabs.
+    const top = 1.5 * point.y;
+    const bounds = { x: 0, y: top, width: this.viewport.width, height: this.viewport.height - top };
+    await this.moveCursor(point, undefined, curvature, moveEase, bounds);
+    const { x, y } = point;
+    this.push({ type: 'chromeClick', t: start, at: this.timeline.now(), ...control, x, y });
+    await this.pace.sleep(this.options.pacing.beforeClick);
+    // The page gets no press: the click is on the browser frame.
+    this.timeline.push({ type: 'mouseDown', t: this.timeline.now(), x, y, button: 'left' });
+    const onPress = control.control === 'tab';
+    const result = onPress ? await this.cutOut(act) : undefined;
+    await this.pace.sleep(this.options.pacing.pressDuration);
+    this.timeline.push({ type: 'mouseUp', t: this.timeline.now(), x, y, button: 'left' });
+    const released = onPress ? (result as T) : await this.cutOut(act);
+    await this.pace.sleep(this.options.pacing.afterClick);
+    return released;
+  }
+
+  /**
+   * Place of a control of the tab strip in the layout of the render options of the
+   * script. Undefined when the video has no tab strip, and in a cut, which hides the click.
+   */
+  private tabControl(control: TabControl): Point | undefined {
+    if (!this.browserFrame || this.region === 'cut' || this.options.render?.frame?.tabs === false) {
+      return undefined;
+    }
+    if (!this.frameLayout) {
+      const session: Session = {
+        version: 1,
+        name: this.options.name,
+        createdAt: '',
+        viewport: this.viewport,
+        deviceScaleFactor: this.options.deviceScaleFactor,
+        captureMode: this.options.capture.mode,
+        frameSize: this.viewport,
+        duration: 0,
+        frames: [],
+        cursor: [],
+        events: [],
+        render: this.options.render,
+      };
+      const options = resolveRenderOptions(
+        session,
+        { frame: { tabs: true } },
+        BACKGROUND_PRESETS,
+        0,
+      );
+      this.frameLayout = { options, layout: computeLayout(options, this.viewport) };
+    }
+    const { options, layout } = this.frameLayout;
+    return tabControlAt(options, layout, this.browserTabs.views(), control);
+  }
+
+  private insideViewport(point: Point): boolean {
+    const { width, height } = this.viewport;
+    return point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height;
   }
 
   private tabPage(tab: number | Page): Page {
@@ -1026,24 +1139,27 @@ export class Director implements Cast {
     duration?: number,
     curvature = this.options.cursor.curvature,
     ease = moveEase,
+    bounds: Bounds = this.viewport,
   ): Promise<void> {
     const from = this.position;
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     if (distance === 0) {
       return;
     }
+    // A move from the browser frame back to the page starts outside the page.
+    const area = withPoint(bounds, from);
     // A move of less than one pixel takes no time, also with a duration.
     const length = (stretch: number) =>
       distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
     // A drag keeps the usual path: the element that it moves must not go past its place.
     if (this.options.cursor.human && ease === moveEase) {
-      const move = humanMove(from, to, curvature, this.motionRandom, this.viewport);
+      const move = humanMove(from, to, curvature, this.motionRandom, area);
       await this.follow(length(move.stretch), (progress) =>
         progress >= 1 ? to : move.path(progress),
       );
       return;
     }
-    const path = cursorPath(from, to, curvature, this.motionRandom, this.viewport);
+    const path = cursorPath(from, to, curvature, this.motionRandom, area);
     await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
   }
 
@@ -1055,6 +1171,7 @@ export class Director implements Cast {
       const point = at(progress);
       this.position = point;
       this.cursorStyle.pointer = point;
+      this.cursorStyle.outside(!this.insideViewport(point));
       this.timeline.sample(point, t);
       return () => this.page.mouse.move(point.x, point.y);
     });

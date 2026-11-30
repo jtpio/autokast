@@ -6,7 +6,13 @@ import { after, before, describe, it } from 'node:test';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { record } from '../../src/record/index.ts';
 import { tabLabel } from '../../src/record/tabs.ts';
-import type { CaptureMode, Session, TabEvent } from '../../src/types.ts';
+import type {
+  CaptureMode,
+  ChromeClickEvent,
+  MouseButtonEvent,
+  Session,
+  TabEvent,
+} from '../../src/types.ts';
 import { serve, type TestServer } from './helpers.ts';
 
 function page(title: string, color: string, body = ''): string {
@@ -135,6 +141,36 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
       assert.equal(urls.at(-1), `${server.url}/docs`);
       // The load of each new tab is cut from the video.
       assert.ok(session.events.filter((e) => e.type === 'cut').length >= 3);
+
+      // With the browser frame, the cursor clicks the tab, the close button and the new
+      // tab button above the page. The page gets no press there, and the cursor is an arrow.
+      const clicks = session.events.filter((e): e is ChromeClickEvent => e.type === 'chromeClick');
+      assert.deepEqual(
+        clicks.map((e) => [e.control, e.tab]),
+        [
+          ['tab', 0],
+          ['close', 2],
+          ['new', undefined],
+        ],
+      );
+      const presses = session.events.filter(
+        (e): e is MouseButtonEvent => e.type === 'mouseDown' && e.y < 0,
+      );
+      assert.equal(presses.length, 3);
+      for (const click of clicks) {
+        assert.ok(click.y < 0 && click.at > click.t, JSON.stringify(click));
+        const sample = session.cursor.findLast((c) => c.t <= click.at)!;
+        assert.ok(Math.hypot(sample.x - click.x, sample.y - click.y) < 1);
+        // The cursor travels to the control and back to the page without a jump.
+        const way = session.cursor.filter((c) => c.t >= click.t);
+        const steps = way.slice(1, 40).map((c, i) => Math.hypot(c.x - way[i].x, c.y - way[i].y));
+        assert.ok(Math.max(...steps) < 45, `steps ${steps.map(Math.round)}`);
+        assert.ok(way.some((c) => c.t < click.at && c.y < click.y / 2));
+        const style = session.events.findLast((e) => e.type === 'cursorStyle' && e.t <= click.at);
+        assert.equal(style?.type === 'cursorStyle' && style.style, 'default');
+      }
+      const select = tabEvents(session).find((e) => e.action === 'select')!;
+      assert.ok(select.t >= presses[0].t, 'the tab changes at the press');
     });
   });
 }

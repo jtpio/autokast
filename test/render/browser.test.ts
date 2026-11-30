@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addressAt, splitAddress, tabsAt } from '../../src/render/browser.ts';
+import {
+  addressAt,
+  placeChromeClicks,
+  splitAddress,
+  tabControlPoint,
+  tabsAt,
+} from '../../src/render/browser.ts';
 import type { TimedEvent } from '../../src/render/timeline.ts';
-import type { TabEvent, UrlEvent } from '../../src/types.ts';
+import type {
+  ChromeClickEvent,
+  CursorSample,
+  TabEvent,
+  TimelineEvent,
+  UrlEvent,
+} from '../../src/types.ts';
 
 const url = (out: number, address: string, typing?: number): TimedEvent<UrlEvent> => ({
   type: 'url',
@@ -126,4 +138,58 @@ test('the tab strip opens, selects, renames and closes tabs with animations', ()
     at(5000).map((t) => t.id),
     [0, 1],
   );
+});
+
+test('the controls of the tab strip are in the order of the strip', () => {
+  const row = { x: 0, y: 0, width: 1600, height: 42 };
+  const tabs = [
+    { id: 0, title: 'Home', size: 1, active: 0 },
+    { id: 4, title: 'Docs', size: 1, active: 1 },
+  ];
+  const at = (control: ChromeClickEvent['control'], tab?: number) =>
+    tabControlPoint(row, 1, 68, tabs, { control, tab })!;
+  assert.ok(at('tab', 0).x < at('close', 0).x);
+  assert.ok(at('close', 0).x < at('tab', 4).x);
+  assert.ok(at('tab', 4).x < at('close', 4).x);
+  assert.ok(at('close', 4).x < at('new').x);
+  assert.equal(at('tab', 0).y, at('new').y);
+  assert.equal(tabControlPoint(row, 1, 68, tabs, { control: 'tab', tab: 9 }), undefined);
+});
+
+test('a click on the browser frame goes to the place of the control in the render', () => {
+  const cursor: CursorSample[] = [
+    { t: 0, x: 100, y: 100 },
+    { t: 100, x: 50, y: 25 },
+    { t: 200, x: 0, y: -50 },
+    { t: 900, x: 20, y: -20 },
+    { t: 940, x: 60, y: 40 },
+    { t: 980, x: 100, y: 100 },
+    { t: 2000, x: 200, y: 250 },
+  ];
+  const click: ChromeClickEvent = {
+    type: 'chromeClick',
+    t: 0,
+    at: 200,
+    control: 'tab',
+    tab: 1,
+    x: 0,
+    y: -50,
+  };
+  const press = { type: 'mouseDown', t: 300, x: 0, y: -50, button: 'left' } as const;
+  const events: TimelineEvent[] = [click, press];
+  const same = placeChromeClicks(cursor, events, () => ({ x: 0, y: -50 }));
+  assert.equal(same.cursor, cursor);
+  const moved = placeChromeClicks(cursor, events, () => ({ x: 40, y: -60 }));
+  const points = moved.cursor.map(({ x, y }) => [Math.round(x), Math.round(y)]);
+  // From no shift at the start, to the full shift on the control, and back to none.
+  assert.deepEqual(points, [
+    [100, 100],
+    [70, 20],
+    [40, -60],
+    [52, -28],
+    [76, 36],
+    [100, 100],
+    [200, 250],
+  ]);
+  assert.deepEqual(moved.events[1], { ...press, x: 40, y: -60 });
 });

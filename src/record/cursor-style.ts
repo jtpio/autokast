@@ -221,6 +221,7 @@ export class CursorStyleProbe {
   onChange?: (style: CursorStyle) => void;
   private mainStyle = 'default';
   private childStyle = 'default';
+  private overFrame = false;
 
   /**
    * Installs the bindings and the init script. Call before the page is created.
@@ -275,7 +276,23 @@ export class CursorStyleProbe {
     } else {
       this.childStyle = style;
     }
-    const effective = this.mainStyle === OVER_FRAME ? this.childStyle : this.mainStyle;
+    this.update();
+  }
+
+  /**
+   * Tells whether the pointer is outside the page, on the browser frame: the cursor is
+   * then an arrow, and the page keeps the style of the last place that it saw.
+   */
+  outside(outside: boolean): void {
+    if (outside !== this.overFrame) {
+      this.overFrame = outside;
+      this.update();
+    }
+  }
+
+  private update(): void {
+    const page = this.mainStyle === OVER_FRAME ? this.childStyle : this.mainStyle;
+    const effective = this.overFrame ? 'default' : page;
     if (mapCssCursor(effective) !== effective || effective === this.style) {
       return;
     }
