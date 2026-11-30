@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -29,7 +29,8 @@ before(async () => {
       'Home',
       'rgb(255, 0, 0)',
       `<a id="docs" href="/docs" target="_blank">Docs</a>
-       <a id="news" href="/news" target="_blank">News</a>`,
+       <a id="news" href="/news" target="_blank">News</a>
+       <div style="height:2000px"></div>`,
     ),
     '/docs': page(
       'Docs',
@@ -37,6 +38,11 @@ before(async () => {
       `<script>setTimeout(() => (document.title = 'Docs ready'), 100)</script>`,
     ),
     '/news': page('News', 'rgb(0, 160, 0)'),
+    '/close': page(
+      'Closer',
+      'rgb(0, 160, 0)',
+      `<button id="bye" onclick="window.close()">Bye</button>`,
+    ),
   });
   dir = await mkdtemp(path.join(os.tmpdir(), 'autokast-tabs-'));
 });
@@ -84,12 +90,16 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
         async (cast) => {
           const home = cast.page;
           const docs = await cast.newTab(() => cast.click('#docs'));
-          assert.equal(cast.page, docs);
+          assert.ok(cast.page === docs, 'cast.page is docs');
           await docs.waitForFunction(() => document.title === 'Docs ready');
           await cast.wait(300);
           cast.marker('docs');
           await cast.switchTab(0);
-          assert.equal(cast.page, home);
+          assert.ok(cast.page === home, 'cast.page is home');
+          // The cursor is on the tab strip: a scroll brings it back to the page first.
+          await cast.scroll({ y: 300 });
+          assert.ok((await home.evaluate(() => scrollY)) > 0);
+          await cast.scroll({ y: -300 });
           await cast.wait(300);
           cast.marker('home');
           await assert.rejects(cast.click(docs.locator('body')), /not in the active tab/);
@@ -97,17 +107,27 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
           await cast.click('#news');
           await cast.wait(300);
           cast.marker('news');
-          assert.equal(cast.page, home);
+          assert.ok(cast.page === home, 'cast.page is home');
           assert.deepEqual(
             cast.tabs.map((p) => new URL(p.url()).pathname),
             ['/', '/docs'],
           );
           await cast.closeTab(1);
-          assert.equal(cast.page, home);
-          await cast.newTab(`${server.url}/docs`);
+          assert.ok(cast.page === home, 'cast.page is home');
+          const typed = await cast.newTab(`${server.url}/docs`);
           assert.equal(cast.tabs.length, 2);
           await cast.wait(300);
           cast.marker('typed');
+          // A tab that closes itself: the video goes back to the tab that was active before.
+          const closer = await cast.newTab(() =>
+            cast.page.evaluate(() => {
+              open('/close');
+            }),
+          );
+          await cast.click(closer.locator('#bye'));
+          await cast.wait(300);
+          assert.ok(cast.page === typed, 'cast.page is typed');
+          cast.marker('closed');
         },
       );
       const at = (label: string) =>
@@ -116,6 +136,7 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
       assert.deepEqual(await colorAt(session, at('home')), [256, 0, 0]);
       assert.deepEqual(await colorAt(session, at('news')), [256, 0, 0]);
       assert.deepEqual(await colorAt(session, at('typed')), [0, 0, 256]);
+      assert.deepEqual(await colorAt(session, at('closed')), [0, 0, 256]);
 
       const events = tabEvents(session);
       const changes = events
@@ -127,6 +148,9 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
         ['select', 0],
         ['close', 1],
         ['open', 2, 1],
+        ['open', 3, 2],
+        ['select', 2],
+        ['close', 3],
       ]);
       const titles = (tab: number) =>
         events.filter((e) => e.tab === tab && e.title !== undefined).map((e) => e.title);
@@ -171,3 +195,15 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
     });
   });
 }
+
+it('fails as without tabs when the page of the only tab closes', async () => {
+  const sessionDir = path.join(dir, 'closed');
+  await assert.rejects(
+    record({ url: server.url, sessionDir, pacing: { startDelay: 100 } }, async (cast) => {
+      await cast.page.close();
+      await cast.click('#docs');
+    }),
+    /cast\.click\("#docs"\) failed.*closed/is,
+  );
+  await access(path.join(sessionDir, 'session.json'));
+});

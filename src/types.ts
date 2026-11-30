@@ -84,6 +84,10 @@ export interface MouseButtonEvent extends Point {
   type: 'mouseDown' | 'mouseUp';
   t: number;
   button: MouseButton;
+  /**
+   * True for a click on the browser frame, such as a tab: the page does not get it.
+   */
+  frame?: boolean;
 }
 
 /**

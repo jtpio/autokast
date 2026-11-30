@@ -251,6 +251,12 @@ export class Director implements Cast {
    * The layout of the render options of the script, for the places of the tab strip.
    */
   private frameLayout?: { options: RenderResolved; layout: Layout };
+  /**
+   * The cursor is on the tab strip, above the page, after a click on it. `frameMove` is
+   * true during a move to or from the tab strip: only these moves leave the page.
+   */
+  private onStrip = false;
+  private frameMove = false;
 
   constructor(context: DirectorContext) {
     this.browserTabs = context.tabs;
@@ -352,8 +358,7 @@ export class Director implements Cast {
    * keeps it in a rectangle.
    */
   async rest(ms: number, within?: Rect): Promise<void> {
-    const onPage = this.insideViewport(this.position);
-    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min) || !onPage) {
+    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min) || this.onStrip) {
       await this.pace.sleep(ms);
       return;
     }
@@ -436,6 +441,10 @@ export class Director implements Cast {
       if (options.at !== undefined) {
         const { point } = await this.resolve(options.at);
         await this.moveCursor(point);
+      } else if (this.onStrip) {
+        // The page gets no wheel above it: the hand comes back to the page first.
+        const { width, height } = this.viewport;
+        await this.moveCursor({ x: clamp(this.position.x, 0, width), y: height / 2 });
       }
       const dx = delta.x ?? 0;
       const dy = delta.y ?? 0;
@@ -646,15 +655,19 @@ export class Director implements Cast {
     return this.step(call, async () => {
       const timeout = options.timeout ?? this.timeout;
       if (typeof open !== 'string') {
-        const claim = this.browserTabs.expect();
-        try {
-          await open();
-        } catch (error) {
-          claim.cancel();
-          throw error;
-        }
+        const opened = this.page.context().waitForEvent('page', { timeout });
+        // The wait fails by itself when `open` fails first.
+        opened.catch(() => {});
+        await open();
         return this.cutOut(async () => {
-          const page = await claim.wait(timeout);
+          const page = await opened.catch((error: unknown) => {
+            throw new Error(
+              `No new tab opened within ${timeout} ms. The function of cast.newTab(fn) must ` +
+                `make the page open a tab, for example with a click on a link that has ` +
+                `target="_blank".`,
+              { cause: error },
+            );
+          });
           await this.browserTabs.open(page);
           await this.settle(page, timeout);
           return page;
@@ -710,32 +723,30 @@ export class Director implements Cast {
     }
     const start = this.timeline.now();
     // Along the tab strip, a hand moves nearly straight: a curve would dip into the page.
-    const along = !this.insideViewport(this.position);
-    const curvature = this.options.cursor.curvature * (along ? 0.15 : 1);
-    // The path can leave the page up to a little above the middle of the tabs.
-    const top = 1.5 * point.y;
-    const bounds = { x: 0, y: top, width: this.viewport.width, height: this.viewport.height - top };
-    await this.moveCursor(point, undefined, curvature, moveEase, bounds);
+    const curvature = this.options.cursor.curvature * (this.onStrip ? 0.15 : 1);
+    await this.moveCursor(point, undefined, curvature, moveEase, true);
     const { x, y } = point;
     this.push({ type: 'chromeClick', t: start, at: this.timeline.now(), ...control, x, y });
     await this.pace.sleep(this.options.pacing.beforeClick);
     // The page gets no press: the click is on the browser frame.
-    this.timeline.push({ type: 'mouseDown', t: this.timeline.now(), x, y, button: 'left' });
+    const press = { x, y, button: 'left' as const, frame: true };
+    this.timeline.push({ type: 'mouseDown', t: this.timeline.now(), ...press });
     const onPress = control.control === 'tab';
     const result = onPress ? await this.cutOut(act) : undefined;
     await this.pace.sleep(this.options.pacing.pressDuration);
-    this.timeline.push({ type: 'mouseUp', t: this.timeline.now(), x, y, button: 'left' });
+    this.timeline.push({ type: 'mouseUp', t: this.timeline.now(), ...press });
     const released = onPress ? (result as T) : await this.cutOut(act);
     await this.pace.sleep(this.options.pacing.afterClick);
     return released;
   }
 
   /**
-   * Place of a control of the tab strip in the layout of the render options of the
-   * script. Undefined when the video has no tab strip, and in a cut, which hides the click.
+   * Place of a control of the tab strip in the layout of the render options of the script,
+   * with their preset. Undefined when the video has no tab strip, and in a cut or a speed
+   * change.
    */
   private tabControl(control: TabControl): Point | undefined {
-    if (!this.browserFrame || this.region === 'cut' || this.options.render?.frame?.tabs === false) {
+    if (this.region || this.options.render?.frame?.tabs === false) {
       return undefined;
     }
     if (!this.frameLayout) {
@@ -793,10 +804,11 @@ export class Director implements Cast {
   }
 
   /**
-   * Runs `fn` in a cut region, or as it is inside one.
+   * Runs `fn` in a cut region, or as it is inside a cut or a speed change, which cannot
+   * hold a cut.
    */
   private cutOut<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.region === 'cut') {
+    if (this.region) {
       return fn();
     }
     return this.inRegion('cut', fn, (t, end) => this.push({ type: 'cut', t, end }));
@@ -1132,35 +1144,50 @@ export class Director implements Cast {
   }
 
   /**
-   * Moves the cursor along a human-like path, sampled every few milliseconds.
+   * Moves the cursor along a human-like path, sampled every few milliseconds. `toStrip`
+   * marks a move to the tab strip, above the page.
    */
   private async moveCursor(
     to: Point,
     duration?: number,
     curvature = this.options.cursor.curvature,
     ease = moveEase,
-    bounds: Bounds = this.viewport,
+    toStrip = false,
   ): Promise<void> {
     const from = this.position;
+    const fromStrip = this.onStrip;
+    this.onStrip = toStrip;
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     if (distance === 0) {
       return;
     }
-    // A move from the browser frame back to the page starts outside the page.
-    const area = withPoint(bounds, from);
-    // A move of less than one pixel takes no time, also with a duration.
-    const length = (stretch: number) =>
-      distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
-    // A drag keeps the usual path: the element that it moves must not go past its place.
-    if (this.options.cursor.human && ease === moveEase) {
-      const move = humanMove(from, to, curvature, this.motionRandom, area);
-      await this.follow(length(move.stretch), (progress) =>
-        progress >= 1 ? to : move.path(progress),
-      );
-      return;
+    // Only a move to or from the tab strip leaves the page. To the strip, the path can go
+    // up to a little above the middle of the tabs.
+    const { width, height } = this.viewport;
+    let area: Bounds = this.viewport;
+    if (toStrip) {
+      area = withPoint({ x: 0, y: 1.5 * to.y, width, height: height - 1.5 * to.y }, from);
+    } else if (fromStrip) {
+      area = withPoint(this.viewport, from);
     }
-    const path = cursorPath(from, to, curvature, this.motionRandom, area);
-    await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
+    this.frameMove = toStrip || fromStrip;
+    try {
+      // A move of less than one pixel takes no time, also with a duration.
+      const length = (stretch: number) =>
+        distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
+      // A drag keeps the usual path: the element that it moves must not go past its place.
+      if (this.options.cursor.human && ease === moveEase) {
+        const move = humanMove(from, to, curvature, this.motionRandom, area);
+        await this.follow(length(move.stretch), (progress) =>
+          progress >= 1 ? to : move.path(progress),
+        );
+        return;
+      }
+      const path = cursorPath(from, to, curvature, this.motionRandom, area);
+      await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
+    } finally {
+      this.frameMove = false;
+    }
   }
 
   /**
@@ -1171,7 +1198,9 @@ export class Director implements Cast {
       const point = at(progress);
       this.position = point;
       this.cursorStyle.pointer = point;
-      this.cursorStyle.outside(!this.insideViewport(point));
+      if (this.frameMove) {
+        this.cursorStyle.outside(!this.insideViewport(point));
+      }
       this.timeline.sample(point, t);
       return () => this.page.mouse.move(point.x, point.y);
     });

@@ -455,10 +455,11 @@ export function autoZoomEvents(
 ): TimedEvent<ZoomEvent>[] {
   const lead = 300;
   const acts: { out: number; t: number; x: number; y: number }[] = [];
+  // A click on the browser frame needs the full view, from the start of the cursor move.
+  const frameClicks = events.filter((e) => e.type === 'chromeClick').map((e) => e.out);
   for (const e of events) {
-    // A click above the page is on the browser frame, which a zoom on the page cannot show.
     const button = e as MouseButtonEvent;
-    if (e.type === 'mouseDown' && button.button === 'left' && button.y >= 0) {
+    if (e.type === 'mouseDown' && button.button === 'left' && !button.frame) {
       acts.push({ out: e.out, t: e.t, x: (e as MouseButtonEvent).x, y: (e as MouseButtonEvent).y });
     } else if (e.type === 'key' && (e as KeyEvent).kind === 'text') {
       acts.push({ out: e.out, t: e.t, ...cursorAt(e.out) });
@@ -472,6 +473,7 @@ export function autoZoomEvents(
   let free = 0;
   while (i < acts.length) {
     const first = acts[i];
+    const stop = frameClicks.find((out) => out > first.out) ?? Infinity;
     const start = Math.max(free, first.out - lead - duration);
     zooms.push({ type: 'zoom', t: first.t, out: start, focus: point(first), scale: auto.scale });
     let center = clampCamera({ scale: auto.scale, cx: first.x, cy: first.y }, viewport);
@@ -483,7 +485,7 @@ export function autoZoomEvents(
       const joins =
         a.out - last.out <= auto.mergeWindow ||
         a.out - lead - duration <= last.out + auto.hold + duration;
-      if (!joins) break;
+      if (!joins || a.out >= stop) break;
       const far =
         Math.abs(a.x - center.cx) > visibleW * 0.3 || Math.abs(a.y - center.cy) > visibleH * 0.3;
       if (far) {
@@ -495,7 +497,7 @@ export function autoZoomEvents(
       last = a;
       i++;
     }
-    const zoomOut = Math.max(lastZoom + 1, last.out + auto.hold);
+    const zoomOut = Math.max(lastZoom + 1, Math.min(last.out + auto.hold, stop - lead - duration));
     zooms.push({ type: 'zoom', t: last.t, out: zoomOut, focus: null });
     free = zoomOut + duration;
   }

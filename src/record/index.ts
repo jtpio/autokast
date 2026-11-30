@@ -293,7 +293,7 @@ export async function record(
     timeline.sample(opts.cursor.start, 0);
     timeline.push({ type: 'cursorStyle', t: 0, style: cursorStyle.style });
     cursorStyle.onChange = (style) => timeline.push({ type: 'cursorStyle', t: pace.now(), style });
-    await tabs.start(page, {
+    tabs.start(page, {
       now: () => pace.now(),
       push: (event) => timeline.push(event),
       follow: async (next) => {

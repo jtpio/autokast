@@ -59,6 +59,10 @@ const WAIT = {
    * For one frame to finish.
    */
   frame: 30_000,
+  /**
+   * For the tabs to give another page when the page of the active tab closes.
+   */
+  closed: 2000,
 };
 
 /**
@@ -229,9 +233,15 @@ export class FramePump implements Capture {
     if (page === this.current) {
       return;
     }
-    if (this.current) {
+    if (this.current && !this.current.isClosed()) {
       const { base, baseVirtual } = this;
       this.clocks.set(this.current, { cdp: this.cdp, base, baseVirtual, left: this.virtual });
+    }
+    for (const [closed, clock] of this.clocks) {
+      if (closed.isClosed()) {
+        this.clocks.delete(closed);
+        void clock.cdp.detach().catch(() => {});
+      }
     }
     this.current = page;
     const clock = this.clocks.get(page);
@@ -327,23 +337,33 @@ export class FramePump implements Capture {
         await Promise.race([Promise.all(this.unsettled), sleep(WAIT.ack)]);
         await sleep(WAIT.ackGap);
       }
-      const budget = frame * this.frameMs - this.virtual;
-      if (budget > 0.01) {
-        await this.advance(budget);
+      let result: { screenshotData?: string };
+      let t: number;
+      try {
+        const budget = frame * this.frameMs - this.virtual;
+        if (budget > 0.01) {
+          await this.advance(budget);
+        }
+        this.frame = frame;
+        t = this.now();
+        await this.sendInputs(t);
+        const screenshot = this.capturing
+          ? this.settings.format === 'png'
+            ? { format: 'png' as const, optimizeForSpeed: true }
+            : { format: 'jpeg' as const, quality: this.settings.quality, optimizeForSpeed: true }
+          : undefined;
+        result = await this.beginFrame({
+          frameTimeTicks: this.base + this.virtual - this.baseVirtual,
+          interval: this.frameMs,
+          ...(screenshot ? { screenshot } : {}),
+        });
+      } catch (error) {
+        if (!this.current?.isClosed()) {
+          throw error;
+        }
+        await this.nextAfterClose(error);
+        continue;
       }
-      this.frame = frame;
-      const t = this.now();
-      await this.sendInputs(t);
-      const screenshot = this.capturing
-        ? this.settings.format === 'png'
-          ? { format: 'png' as const, optimizeForSpeed: true }
-          : { format: 'jpeg' as const, quality: this.settings.quality, optimizeForSpeed: true }
-        : undefined;
-      const result = await this.beginFrame({
-        frameTimeTicks: this.base + this.virtual - this.baseVirtual,
-        interval: this.frameMs,
-        ...(screenshot ? { screenshot } : {}),
-      });
       // A screenshot always reports damage: equal bytes mean an unchanged frame, which the
       // renderer gets from the previous stored frame. No image (a new renderer starting after
       // a cross-site navigation) also keeps the previous frame.
@@ -365,6 +385,20 @@ export class FramePump implements Capture {
           waiter.reject(this.error);
         }
       }
+    }
+  }
+
+  /**
+   * Waits until the tabs give another page after the page of the active tab closed, for
+   * example a popup that closes itself. Without another page, `error` stops the capture.
+   */
+  private async nextAfterClose(error: unknown): Promise<void> {
+    const deadline = performance.now() + WAIT.closed;
+    while (!this.next && this.running && performance.now() < deadline) {
+      await sleep(5);
+    }
+    if (!this.next && this.running) {
+      throw error;
     }
   }
 

@@ -105,6 +105,10 @@ export interface Scene {
    */
   tabs: TimedEvent<TabEvent>[];
   /**
+   * The recording has clicks on the tab strip: only then can the cursor show over the frame.
+   */
+  frameClicks: boolean;
+  /**
    * Caption band geometry when open, or null without captions.
    */
   band: BandLayout | null;
@@ -231,6 +235,7 @@ export function buildScene(
     keys,
     urls: events.filter((e): e is TimedEvent<UrlEvent> => e.type === 'url'),
     tabs: tabEvents,
+    frameClicks: session.events.some((e) => e.type === 'chromeClick'),
     band,
     bandOpen: bandTrack(times, groups),
     frameIndex,
@@ -461,15 +466,16 @@ export function frameInput(scene: Scene, i: number): Input {
       : null;
   const duration = scene.options.cursor.click.duration;
   const band = scene.bandOpen[i];
+  const clicks = scene.clicks
+    .filter((m) => t >= m.out && t < m.out + duration)
+    .map((mark) => ({ mark, age: t - mark.out }));
   return {
     t,
     band,
     stage: stageAt(scene.band, band),
     camera: { scale: scene.camera.scale[i], cx: scene.camera.cx[i], cy: scene.camera.cy[i] },
     cursor,
-    clicks: scene.clicks
-      .filter((m) => t >= m.out && t < m.out + duration)
-      .map((mark) => ({ mark, age: t - mark.out })),
+    clicks,
     spotlights: scene.spotlights
       .map((event) => ({ event, amount: spotlightAmount(event, t) }))
       .filter((s) => s.amount > 0),
@@ -484,5 +490,6 @@ export function frameInput(scene: Scene, i: number): Input {
       scene.options.frame.chrome === 'browser' && scene.options.frame.tabs
         ? tabsAt(scene.tabs, t)
         : undefined,
+    overFrame: scene.frameClicks && ((cursor?.y ?? 0) < 0 || clicks.some(({ mark }) => mark.frame)),
   };
 }

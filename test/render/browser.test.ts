@@ -175,7 +175,7 @@ test('a click on the browser frame goes to the place of the control in the rende
     x: 0,
     y: -50,
   };
-  const press = { type: 'mouseDown', t: 300, x: 0, y: -50, button: 'left' } as const;
+  const press = { type: 'mouseDown', t: 300, x: 0, y: -50, button: 'left', frame: true } as const;
   const events: TimelineEvent[] = [click, press];
   const same = placeChromeClicks(cursor, events, () => ({ x: 0, y: -50 }));
   assert.equal(same.cursor, cursor);

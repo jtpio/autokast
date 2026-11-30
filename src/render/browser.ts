@@ -464,6 +464,23 @@ function tabShape(
 }
 
 /**
+ * `text`, cut with an ellipsis when it is wider than `room`. The search halves the length
+ * at each step: a title can be a long address.
+ */
+function fitText(ctx: SKRSContext2D, text: string, room: number): string {
+  if (ctx.measureText(text).width <= room) return text;
+  const cut = (length: number) => `${text.slice(0, length).trimEnd()}…`;
+  let low = 1;
+  let high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (ctx.measureText(cut(middle)).width <= room) low = middle;
+    else high = middle - 1;
+  }
+  return cut(low);
+}
+
+/**
  * A plain page icon for a tab: a globe.
  */
 function drawGlobe(ctx: SKRSContext2D, cx: number, cy: number, u: number, color: string): void {
@@ -531,10 +548,7 @@ export function drawTabStrip(
     ctx.textBaseline = 'middle';
     const textX = x0 + 38 * u;
     const textRoom = x0 + width - textX - (close ? 30 : 10) * u;
-    let title = tab.title;
-    while (title.length > 1 && ctx.measureText(title).width > textRoom) {
-      title = `${title.slice(0, -2).trimEnd()}…`;
-    }
+    const title = fitText(ctx, tab.title, textRoom);
     ctx.fillStyle = tab.active >= 0.5 ? theme.tabText : theme.tabTextDim;
     if (textRoom > 8 * u) ctx.fillText(title, textX, cy + 0.5 * u);
     if (close) {
@@ -631,9 +645,9 @@ export function placeChromeClicks(
       const button = events[i] as MouseButtonEvent;
       if (
         (button.type === 'mouseDown' || button.type === 'mouseUp') &&
+        button.frame &&
         button.t >= click.at &&
-        button.t < until &&
-        away(button) < 0.5
+        button.t < until
       ) {
         (e as MouseButtonEvent).x += dx;
         (e as MouseButtonEvent).y += dy;

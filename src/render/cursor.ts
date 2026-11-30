@@ -54,6 +54,10 @@ export interface ClickMark {
   t: number;
   x: number;
   y: number;
+  /**
+   * The click is on the browser frame, not on the page.
+   */
+  frame?: boolean;
 }
 
 /**
@@ -362,5 +366,5 @@ function pinWeights(times: ArrayLike<number>, pressed: Uint8Array): Float64Array
 export function clickMarks(events: TimedEvent[]): ClickMark[] {
   return events
     .filter((e): e is TimedEvent<MouseButtonEvent> => e.type === 'mouseDown')
-    .map((e) => ({ out: e.out, t: e.t, x: e.x, y: e.y }));
+    .map((e) => ({ out: e.out, t: e.t, x: e.x, y: e.y, ...(e.frame ? { frame: true } : {}) }));
 }

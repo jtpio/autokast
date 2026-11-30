@@ -73,14 +73,6 @@ export interface TabsHost {
 }
 
 /**
- * A new tab that a Cast call waits for.
- */
-export interface TabClaim {
-  wait(timeout: number): Promise<Page>;
-  cancel(): void;
-}
-
-/**
  * The tabs of the browser window: the first page and the tabs that the script opens. The
  * capture follows the active tab. A page that the app opens without `cast.newTab` stays out
  * of the video, so that scripts without tabs record as before.
@@ -95,7 +87,10 @@ export class Tabs {
   private readonly recent: Tab[] = [];
   private host?: TabsHost;
   private nextId = 0;
-  private claim?: (page: Page) => void;
+  /**
+   * The last title that each page reported, also before the recording starts.
+   */
+  private readonly titles = new WeakMap<Page, string>();
   private queue: Promise<unknown> = Promise.resolve();
   private stopped = false;
 
@@ -108,8 +103,12 @@ export class Tabs {
    */
   async install(): Promise<void> {
     await this.context.exposeBinding(TITLE_BINDING, (source, title: unknown) => {
+      if (source.frame !== source.page.mainFrame() || typeof title !== 'string') {
+        return;
+      }
+      this.titles.set(source.page, title);
       const tab = this.find(source.page);
-      if (tab && source.frame === source.page.mainFrame() && typeof title === 'string') {
+      if (tab) {
         this.setTitle(tab, title);
       }
     });
@@ -117,23 +116,17 @@ export class Tabs {
   }
 
   /**
-   * Starts the tabs with `page` as the first tab, at record time 0.
+   * Starts the tabs with `page` as the first tab, at record time 0. It sends nothing to the
+   * browser, so that the times of the recording stay as without tabs.
    */
-  async start(page: Page, host: TabsHost): Promise<void> {
+  start(page: Page, host: TabsHost): void {
     this.host = host;
     const tab = this.add(page, 0);
-    tab.title = tabLabel(await page.title().catch(() => ''), tab.url);
+    tab.title = tabLabel(this.titles.get(page) ?? '', tab.url);
     tab.shown = true;
     host.push({ type: 'tab', t: 0, action: 'open', tab: tab.id, index: 0, title: tab.title });
     host.push({ type: 'url', t: 0, url: tab.url });
     this.recent.push(tab);
-    this.context.on('page', (opened) => {
-      const claim = this.claim;
-      if (claim) {
-        this.claim = undefined;
-        claim(opened);
-      }
-    });
   }
 
   /**
@@ -177,46 +170,6 @@ export class Tabs {
   }
 
   /**
-   * Takes the next page that opens, so that it does not become a tab by itself.
-   */
-  expect(): TabClaim {
-    let resolve!: (page: Page) => void;
-    const opened = new Promise<Page>((done) => (resolve = done));
-    this.claim = resolve;
-    return {
-      wait: async (timeout) => {
-        let timer: NodeJS.Timeout | undefined;
-        const late = new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `No new tab opened within ${timeout} ms. The function of cast.newTab(fn) ` +
-                    `must make the page open a tab, for example with a click on a link ` +
-                    `that has target="_blank".`,
-                ),
-              ),
-            timeout,
-          );
-        });
-        try {
-          return await Promise.race([opened, late]);
-        } finally {
-          clearTimeout(timer);
-          if (this.claim === resolve) {
-            this.claim = undefined;
-          }
-        }
-      },
-      cancel: () => {
-        if (this.claim === resolve) {
-          this.claim = undefined;
-        }
-      },
-    };
-  }
-
-  /**
    * Adds a page as a new tab and selects it. A page that another tab opened goes next to
    * that tab, as in a browser; other pages go at the end.
    */
@@ -228,14 +181,9 @@ export class Tabs {
    * Opens an empty tab at the end of the tab strip and selects it.
    */
   async create(): Promise<Page> {
-    const claim = this.expect();
-    try {
-      const page = await this.context.newPage();
-      await this.open(page);
-      return page;
-    } finally {
-      claim.cancel();
-    }
+    const page = await this.context.newPage();
+    await this.open(page);
+    return page;
   }
 
   select(page: Page): Promise<void> {
@@ -298,9 +246,11 @@ export class Tabs {
         this.host.push({ type: 'url', t: this.host.now(), url: tab.url });
       }
     });
+    // When the last tab closes, it stays the active tab: the next Cast call fails on it, as
+    // without tabs.
     page.on('close', () => {
       void this.run(async () => {
-        if (!this.stopped && this.order.includes(tab)) {
+        if (!this.stopped && this.order.includes(tab) && this.order.length > 1) {
           await this.removeTab(tab);
         }
       }).catch(() => {});

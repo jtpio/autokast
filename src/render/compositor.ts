@@ -237,6 +237,10 @@ export interface FrameInput {
    */
   address?: Address;
   tabs?: TabView[];
+  /**
+   * The cursor or a click is on the browser frame, after a click on the tab strip.
+   */
+  overFrame?: boolean;
 }
 
 /**
@@ -449,7 +453,11 @@ export class Compositor {
    */
   prepareClick(mark: ClickMark, image: Image | null): void {
     let lum = 1;
-    if (image) {
+    if (mark.frame) {
+      // A click on the tab strip has the strip below it, not the page.
+      const dark = this.options.frame.chromeTheme === 'dark';
+      lum = luminance(parseColor(tabColors(dark).strip)!);
+    } else if (image) {
       const s = image.width / this.layout.viewport.width;
       const half = 18 * s;
       const p = this.probe.getContext('2d');
@@ -514,12 +522,10 @@ export class Compositor {
 
     // A click on a tab puts the cursor on the browser frame: it then shows over the frame.
     // Otherwise the page clips it, as without tabs.
-    const above = input.cursor?.y ?? 0;
-    const overFrame = above < 0 || input.clicks.some(({ mark }) => mark.y < 0);
     ctx.save();
     ctx.setTransform(fa, 0, 0, fa, fe, ff);
     ctx.beginPath();
-    if (overFrame) ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
+    if (input.overFrame) ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
     else ctx.roundRect(c.x, c.y, c.width, c.height, L.bar > 0 ? [0, 0, rr, rr] : rr);
     ctx.clip();
     for (const { mark, age } of input.clicks) {
