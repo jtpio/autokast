@@ -50,6 +50,12 @@ It works with anything that opens in a browser.
       <b><a href="examples/orbit-human.ts">Human cursor</a>.</b>
       The cursor moves as in a live demo, and circles or underlines an element.
     </td>
+    <td valign="top">
+      <!-- Upload examples/jupyterlab-tabs.ts as a video to GitHub and put its link in src. -->
+      <video src="https://github.com/user-attachments/assets/REPLACE-WITH-THE-TABS-VIDEO" width="100%" controls></video>
+      <b><a href="examples/jupyterlab-tabs.ts">Browser tabs</a>.</b>
+      The app opens a new tab, and the cursor clicks the tab strip to switch and close tabs.
+    </td>
   </tr>
 </table>
 
