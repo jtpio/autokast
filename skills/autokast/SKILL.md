@@ -240,6 +240,9 @@ who presents a screen while they talk.
 - Set `cursor: { human: true }` at the top level of the script. A long move then goes a
   little past its target and comes back, a path is less regular, and the cursor makes small
   moves in a wait of 0.9 s or more. Clicks stay exact.
+- The small moves are real mouse moves. In a `cast.wait`, they can close a menu that is
+  open on hover, or show a tooltip. To keep the cursor on an element, use
+  `cast.hover(target, { hold })`: the cursor then stays in that element.
 - When the narration names an element, show it with a gesture: `cast.circle(target)` for an
   area such as a table or a chart, `cast.underline(target)` for a line of text or a row. For
   a line that is wider than its text, give a rectangle of the text.
