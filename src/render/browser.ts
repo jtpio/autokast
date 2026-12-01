@@ -1,12 +1,27 @@
 import type { SKRSContext2D } from '@napi-rs/canvas';
-import type { Rect, UrlEvent } from '../types.ts';
-import { smoothstep } from './easing.ts';
+import type {
+  ChromeClickEvent,
+  CursorSample,
+  MouseButtonEvent,
+  Point,
+  Rect,
+  TabEvent,
+  TimelineEvent,
+  UrlEvent,
+} from '../types.ts';
+import { clamp, easing, smoothstep } from './easing.ts';
 import type { TimedEvent } from './timeline.ts';
 
 /**
- * Height of the browser toolbar, in units.
+ * Height of the browser toolbar, and of the tab strip above it, in units.
  */
 export const BROWSER_BAR = 52;
+export const TAB_STRIP = 42;
+
+/**
+ * Space above the tabs in the tab strip, in units.
+ */
+export const TAB_INSET = 7;
 
 /**
  * Time the typed address stays in the focused field before the page opens, and the time
@@ -89,6 +104,11 @@ export function addressAt(
 
 const THEMES = {
   light: {
+    strip: '#e2e2e0',
+    toolbar: '#f7f7f6',
+    tabText: '#1d1d21',
+    tabTextDim: '#5d5d63',
+    tabLine: 'rgba(0, 0, 0, 0.16)',
     icon: '#6a6a70',
     field: 'rgba(0, 0, 0, 0.055)',
     fieldFocus: '#ffffff',
@@ -97,6 +117,11 @@ const THEMES = {
     ring: '59, 130, 246',
   },
   dark: {
+    strip: '#1d1d20',
+    toolbar: '#2e2e32',
+    tabText: '#ededf1',
+    tabTextDim: '#a4a4ab',
+    tabLine: 'rgba(255, 255, 255, 0.14)',
     icon: '#a3a3aa',
     field: 'rgba(255, 255, 255, 0.075)',
     fieldFocus: '#1a1a1d',
@@ -115,19 +140,27 @@ const LENS = 1.55;
 type Theme = (typeof THEMES)['light'];
 
 /**
- * Place of the address field on the bar: in the middle of the window, clear of the
- * buttons on the left. `left` is the first free x after the window buttons.
+ * Colors of the tab strip and of the toolbar below it.
  */
-function fieldBox(window: Rect, bar: number, unit: number, left: number): Rect {
+export function tabColors(dark: boolean): { strip: string; toolbar: string } {
+  const { strip, toolbar } = THEMES[dark ? 'dark' : 'light'];
+  return { strip, toolbar };
+}
+
+/**
+ * Place of the address field on the toolbar `row`: in the middle of the window, clear of
+ * the buttons on the left. `left` is the first free x after the window buttons.
+ */
+function fieldBox(row: Rect, unit: number, left: number): Rect {
   const height = 34 * unit;
-  const controls = left + 110 * unit - window.x;
+  const controls = left + 110 * unit - row.x;
   const width = Math.max(
     40 * unit,
-    Math.min(760 * unit, window.width * 0.56, window.width - 2 * controls),
+    Math.min(760 * unit, row.width * 0.56, row.width - 2 * controls),
   );
   return {
-    x: window.x + (window.width - width) / 2,
-    y: window.y + (bar - height) / 2,
+    x: row.x + (row.width - width) / 2,
+    y: row.y + (row.height - height) / 2,
     width,
     height,
   };
@@ -181,14 +214,13 @@ function drawField(
 }
 
 /**
- * Draws the controls of the browser toolbar on the bar of `window`: back, forward and
- * reload, and the address field in the middle. The caller draws the bar and the window
- * buttons. `left` is the first free x after the window buttons.
+ * Draws the controls of the browser toolbar in `row`: back, forward and reload, and the
+ * address field in the middle. The caller draws the bar and the window buttons. `left` is
+ * the first free x after the window buttons.
  */
 export function drawBrowserBar(
   ctx: SKRSContext2D,
-  window: Rect,
-  bar: number,
+  row: Rect,
   unit: number,
   dark: boolean,
   left: number,
@@ -196,7 +228,7 @@ export function drawBrowserBar(
 ): void {
   const u = unit;
   const theme = THEMES[dark ? 'dark' : 'light'];
-  const cy = window.y + bar / 2;
+  const cy = row.y + row.height / 2;
   ctx.save();
   ctx.lineWidth = 1.7 * u;
   ctx.lineCap = 'round';
@@ -228,27 +260,26 @@ export function drawBrowserBar(
   ctx.lineTo(corner.x, corner.y);
   ctx.lineTo(corner.x - head, corner.y);
   ctx.stroke();
-  drawField(ctx, fieldBox(window, bar, u, left), u, theme, address, 0);
+  drawField(ctx, fieldBox(row, u, left), u, theme, address, 0);
   ctx.restore();
 }
 
 /**
- * Draws the address field larger, above the toolbar, while a URL is typed in it. Call it
- * after the page content: the larger field covers the edge of the bar.
+ * Draws the address field larger, above the toolbar `row`, while a URL is typed in it.
+ * Call it after the page content: the larger field covers the edge of the bar.
  */
 export function drawAddressLens(
   ctx: SKRSContext2D,
-  window: Rect,
-  bar: number,
+  row: Rect,
   unit: number,
   dark: boolean,
   left: number,
   address: Address,
 ): void {
   if (address.focus <= 0) return;
-  const box = fieldBox(window, bar, unit, left);
+  const box = fieldBox(row, unit, left);
   // The larger field must stay clear of the buttons on the left.
-  const room = window.width - 2 * (left + 118 * unit - window.x);
+  const room = row.width - 2 * (left + 118 * unit - row.x);
   const width = Math.min(box.width, room / LENS);
   box.x += (box.width - width) / 2;
   box.width = width;
@@ -268,4 +299,360 @@ export function drawAddressLens(
   ctx.shadowColor = 'transparent';
   drawField(ctx, box, unit, THEMES[dark ? 'dark' : 'light'], address, 1);
   ctx.restore();
+}
+
+/**
+ * Times of the tab animations, in milliseconds: a new tab grows to its width, a closed
+ * tab shrinks, and the active look moves to the selected tab.
+ */
+const TAB_OPEN = 280;
+const TAB_CLOSE = 220;
+const TAB_SELECT = 150;
+
+const easeOut = easing('easeOutCubic');
+
+/**
+ * One tab of the tab strip at one time. `size` is 0 to 1 while the tab opens or closes,
+ * and `active` is 0 to 1 while the tab becomes active or stops being active.
+ */
+export interface TabView {
+  id: number;
+  title: string;
+  size: number;
+  active: number;
+}
+
+/**
+ * The tabs of the tab strip at output time `t`, in the order of the strip. `events` are in
+ * output time order. The tabs open at time 0 or before are there from the start.
+ */
+export function tabsAt(events: TimedEvent<TabEvent>[], t: number): TabView[] {
+  const order: { id: number; title: string; open: number; close?: number }[] = [];
+  const selects: { id: number; out: number }[] = [];
+  for (const e of events) {
+    if (e.out > t) break;
+    const tab = order.find((item) => item.id === e.tab && item.close === undefined);
+    if (e.action === 'open') {
+      const live = order.filter((item) => item.close === undefined);
+      const before = live[(e.index ?? live.length) - 1];
+      const at = before ? order.indexOf(before) + 1 : 0;
+      order.splice(at, 0, { id: e.tab, title: e.title ?? '', open: e.out });
+      selects.push({ id: e.tab, out: e.out });
+    } else if (!tab) {
+      continue;
+    } else if (e.action === 'select') {
+      selects.push({ id: e.tab, out: e.out });
+    } else if (e.action === 'close') {
+      tab.close = e.out;
+    } else if (e.action === 'title') {
+      tab.title = e.title ?? '';
+    }
+  }
+  const current = selects.at(-1);
+  const previous = selects.findLast((item) => item.id !== current?.id);
+  const mix =
+    !current || current.out <= 0 ? 1 : smoothstep(current.out, current.out + TAB_SELECT, t);
+  return order
+    .filter((tab) => tab.close === undefined || t < tab.close + TAB_CLOSE)
+    .map((tab) => {
+      const grown = tab.open <= 0 ? 1 : easeOut((t - tab.open) / TAB_OPEN);
+      const shrunk = tab.close === undefined ? 1 : 1 - easeOut((t - tab.close) / TAB_CLOSE);
+      const active =
+        tab.id === current?.id
+          ? mix
+          : tab.id === previous?.id && tab.close === undefined
+            ? 1 - mix
+            : 0;
+      return { id: tab.id, title: tab.title, size: Math.min(grown, shrunk), active };
+    });
+}
+
+/**
+ * A control of the tab strip: a tab, the close button of a tab, or the new tab button.
+ */
+export type TabControl = Pick<ChromeClickEvent, 'control' | 'tab'>;
+
+/**
+ * Places in the tab strip `row`, from `left`: the x and width of each tab, the x of the
+ * button that opens a new tab, and the top, bottom and middle of the tabs.
+ */
+interface StripPlaces {
+  tabs: { x: number; width: number }[];
+  plus: number;
+  top: number;
+  bottom: number;
+  cy: number;
+}
+
+function stripPlaces(row: Rect, unit: number, left: number, tabs: TabView[]): StripPlaces {
+  const u = unit;
+  const top = row.y + TAB_INSET * u;
+  const bottom = row.y + row.height;
+  const start = left + 10 * u;
+  const room = row.x + row.width - start - 56 * u;
+  // A tab has the width of a browser tab, and less when many tabs share the strip.
+  const count = tabs.reduce((sum, tab) => sum + tab.size, 0);
+  const full = clamp(room / Math.max(1, count), 72 * u, 256 * u);
+  const places: StripPlaces['tabs'] = [];
+  let x = start;
+  for (const tab of tabs) {
+    places.push({ x, width: full * tab.size });
+    x += full * tab.size;
+  }
+  return { tabs: places, plus: x + 20 * u, top, bottom, cy: (top + bottom) / 2 };
+}
+
+/**
+ * True when a tab shows its close button: the active tab, and a tab that is wide enough.
+ */
+function showsClose(width: number, active: number, unit: number): boolean {
+  return width > 110 * unit || (active >= 0.5 && width > 48 * unit);
+}
+
+/**
+ * Middle of a control of the tab strip, in the units of `row`. Undefined when the strip
+ * does not show the control.
+ */
+export function tabControlPoint(
+  row: Rect,
+  unit: number,
+  left: number,
+  tabs: TabView[],
+  control: TabControl,
+): { x: number; y: number } | undefined {
+  const places = stripPlaces(row, unit, left, tabs);
+  if (control.control === 'new') {
+    return { x: places.plus, y: places.cy };
+  }
+  const i = tabs.findIndex((tab) => tab.id === control.tab);
+  if (i < 0) {
+    return undefined;
+  }
+  const { x, width } = places.tabs[i];
+  if (control.control === 'tab') {
+    return { x: x + width / 2, y: places.cy };
+  }
+  return showsClose(width, tabs[i].active, unit)
+    ? { x: x + width - 18 * unit, y: places.cy }
+    : undefined;
+}
+
+/**
+ * The shape of the active tab: round top corners, and curves at the bottom that join the
+ * toolbar below.
+ */
+function tabShape(
+  ctx: SKRSContext2D,
+  x: number,
+  top: number,
+  width: number,
+  bottom: number,
+  u: number,
+): void {
+  const r = Math.min(9 * u, width / 2);
+  const flare = 7 * u;
+  ctx.beginPath();
+  ctx.moveTo(x - flare, bottom);
+  ctx.arc(x - flare, bottom - flare, flare, Math.PI / 2, 0, true);
+  ctx.lineTo(x, top + r);
+  ctx.arcTo(x, top, x + r, top, r);
+  ctx.lineTo(x + width - r, top);
+  ctx.arcTo(x + width, top, x + width, top + r, r);
+  ctx.lineTo(x + width, bottom - flare);
+  ctx.arc(x + width + flare, bottom - flare, flare, Math.PI, Math.PI / 2, true);
+  ctx.closePath();
+}
+
+/**
+ * `text`, cut with an ellipsis when it is wider than `room`. The search halves the length
+ * at each step: a title can be a long address.
+ */
+function fitText(ctx: SKRSContext2D, text: string, room: number): string {
+  if (ctx.measureText(text).width <= room) return text;
+  const cut = (length: number) => `${text.slice(0, length).trimEnd()}…`;
+  let low = 1;
+  let high = text.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (ctx.measureText(cut(middle)).width <= room) low = middle;
+    else high = middle - 1;
+  }
+  return cut(low);
+}
+
+/**
+ * A plain page icon for a tab: a globe.
+ */
+function drawGlobe(ctx: SKRSContext2D, cx: number, cy: number, u: number, color: string): void {
+  const r = 7 * u;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.3 * u;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r * 0.42, r, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx - r, cy);
+  ctx.lineTo(cx + r, cy);
+  ctx.stroke();
+}
+
+/**
+ * Draws the tabs in the tab strip `row`, from `left`, and the button that opens a new tab
+ * after them. The caller fills the strip; the active tab has the color of the toolbar.
+ */
+export function drawTabStrip(
+  ctx: SKRSContext2D,
+  row: Rect,
+  unit: number,
+  dark: boolean,
+  left: number,
+  tabs: TabView[],
+): void {
+  const u = unit;
+  const theme = THEMES[dark ? 'dark' : 'light'];
+  const { tabs: places, plus, top, bottom, cy } = stripPlaces(row, u, left, tabs);
+  ctx.save();
+  // Separators between two tabs that do not look active.
+  ctx.fillStyle = theme.tabLine;
+  tabs.forEach((tab, i) => {
+    const next = tabs[i + 1];
+    if (!next) return;
+    const alpha = (1 - tab.active) * (1 - next.active) * Math.min(tab.size, next.size);
+    if (alpha <= 0) return;
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(places[i + 1].x - 0.5 * u, top + 8 * u, u, bottom - top - 16 * u);
+  });
+  ctx.globalAlpha = 1;
+  tabs.forEach((tab, i) => {
+    const { x: x0, width } = places[i];
+    if (width < 1) return;
+    if (tab.active > 0) {
+      ctx.globalAlpha = tab.active;
+      ctx.fillStyle = theme.toolbar;
+      tabShape(ctx, x0, top, width, bottom, u);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, top, width, bottom - top);
+    ctx.clip();
+    ctx.globalAlpha = smoothstep(0.35, 1, tab.size);
+    drawGlobe(ctx, x0 + 22 * u, cy, u, theme.icon);
+    const close = showsClose(width, tab.active, u);
+    ctx.font = `500 ${13 * u}px Inter, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const textX = x0 + 38 * u;
+    const textRoom = x0 + width - textX - (close ? 30 : 10) * u;
+    const title = fitText(ctx, tab.title, textRoom);
+    ctx.fillStyle = tab.active >= 0.5 ? theme.tabText : theme.tabTextDim;
+    if (textRoom > 8 * u) ctx.fillText(title, textX, cy + 0.5 * u);
+    if (close) {
+      const cx = x0 + width - 18 * u;
+      const arm = 4 * u;
+      ctx.strokeStyle = theme.icon;
+      ctx.lineWidth = 1.4 * u;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - arm, cy - arm);
+      ctx.lineTo(cx + arm, cy + arm);
+      ctx.moveTo(cx + arm, cy - arm);
+      ctx.lineTo(cx - arm, cy + arm);
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+  // The button that opens a new tab.
+  const px = plus;
+  const py = cy;
+  const arm = 6.5 * u;
+  ctx.strokeStyle = theme.icon;
+  ctx.lineWidth = 1.6 * u;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(px - arm, py);
+  ctx.lineTo(px + arm, py);
+  ctx.moveTo(px, py - arm);
+  ctx.lineTo(px, py + arm);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Longest time between two cursor samples of one move, in milliseconds.
+ */
+const MOVE_GAP = 60;
+
+/**
+ * Moves the clicks on the browser frame to the place where this render draws each control
+ * (`place`). The recording put the cursor where the layout of the script draws it: another
+ * output size or padding moves the controls. The correction grows while the cursor comes
+ * to the control and goes away during its next move. Times are record times.
+ */
+export function placeChromeClicks(
+  cursor: CursorSample[],
+  events: TimelineEvent[],
+  place: (event: ChromeClickEvent) => Point,
+): { cursor: CursorSample[]; events: TimelineEvent[] } {
+  const clicks = events.filter((e): e is ChromeClickEvent => e.type === 'chromeClick');
+  const shifts = clicks
+    .map((click) => {
+      const to = place(click);
+      return { click, dx: to.x - click.x, dy: to.y - click.y };
+    })
+    .filter(({ dx, dy }) => Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01);
+  if (shifts.length === 0) return { cursor, events };
+  const samples = cursor.map((sample) => ({ ...sample }));
+  const moved = events.map((e) => ({ ...e }));
+  for (const { click, dx, dy } of shifts) {
+    const away = (p: Point) => Math.hypot(p.x - click.x, p.y - click.y);
+    const weights = new Map<number, number>();
+    // The way in: the share of the distance to the control that the cursor has done.
+    const from = cursor.findLast((s) => s.t <= click.t) ?? cursor.find((s) => s.t >= click.t);
+    const reach = from ? away(from) : 0;
+    cursor.forEach((s, i) => {
+      if (s.t >= click.t && s.t <= click.at) {
+        weights.set(i, reach > 0 ? clamp(1 - away(s) / reach, 0, 1) : 1);
+      }
+    });
+    // On the control, then the way out: the next move, until the cursor stops.
+    const leave = cursor.findIndex((s) => s.t > click.at && away(s) > 0.5);
+    let stop = leave;
+    while (
+      stop >= 0 &&
+      stop + 1 < cursor.length &&
+      cursor[stop + 1].t - cursor[stop].t <= MOVE_GAP
+    ) {
+      stop++;
+    }
+    const exit = stop >= 0 ? away(cursor[stop]) : 0;
+    cursor.forEach((s, i) => {
+      if (s.t > click.at && (leave < 0 || i < leave)) weights.set(i, 1);
+      else if (leave >= 0 && i >= leave && i <= stop) {
+        weights.set(i, exit > 0 ? clamp(1 - away(s) / exit, 0, 1) : 0);
+      }
+    });
+    for (const [i, w] of weights) {
+      samples[i].x += dx * w;
+      samples[i].y += dy * w;
+    }
+    const until = leave >= 0 ? cursor[leave].t : Infinity;
+    moved.forEach((e, i) => {
+      const button = events[i] as MouseButtonEvent;
+      if (
+        (button.type === 'mouseDown' || button.type === 'mouseUp') &&
+        button.frame &&
+        button.t >= click.at &&
+        button.t < until
+      ) {
+        (e as MouseButtonEvent).x += dx;
+        (e as MouseButtonEvent).y += dy;
+      }
+    });
+  }
+  return { cursor: samples, events: moved };
 }

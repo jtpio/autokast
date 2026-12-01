@@ -4,6 +4,7 @@ import type {
   RenderOptions,
   Session,
   SpotlightEvent,
+  TabEvent,
   UrlEvent,
   ZoomEvent,
 } from '../types.ts';
@@ -16,7 +17,7 @@ import {
   type CameraTrack,
   type FitRegion,
 } from './camera.ts';
-import { addressAt } from './browser.ts';
+import { addressAt, placeChromeClicks, tabsAt } from './browser.ts';
 import {
   bandAt,
   bandTrack,
@@ -28,6 +29,7 @@ import {
 } from './captions.ts';
 import {
   computeLayout,
+  tabControlAt,
   useRestImage,
   type CursorFrame,
   type FrameInput,
@@ -99,6 +101,14 @@ export interface Scene {
    */
   urls: TimedEvent<UrlEvent>[];
   /**
+   * Changes of the browser tabs, in output time order, for the tab strip.
+   */
+  tabs: TimedEvent<TabEvent>[];
+  /**
+   * The recording has clicks on the tab strip: only then can the cursor show over the frame.
+   */
+  frameClicks: boolean;
+  /**
    * Caption band geometry when open, or null without captions.
    */
   band: BandLayout | null;
@@ -129,8 +139,22 @@ export function buildScene(
   if (extraTime !== undefined && !times.includes(extraTime)) {
     times = Float64Array.from([...times, extraTime].sort((a, b) => a - b));
   }
-  const events = timedEvents(session.events, map);
-  const cursor = computeCursor(times, session.cursor, session.events, map, resolved.cursor);
+  const layout = computeLayout(resolved, session.viewport);
+  const tabEvents = timedEvents(session.events, map).filter(
+    (e): e is TimedEvent<TabEvent> => e.type === 'tab',
+  );
+  // Without a tab strip, a click on a tab goes to the top edge of the page.
+  const placed = placeChromeClicks(
+    session.cursor,
+    session.events,
+    (click) =>
+      tabControlAt(resolved, layout, tabsAt(tabEvents, map.toOutput(click.at)), click) ?? {
+        x: click.x,
+        y: 2,
+      },
+  );
+  const events = timedEvents(placed.events, map);
+  const cursor = computeCursor(times, placed.cursor, placed.events, map, resolved.cursor);
   let zooms = resolved.zoom.enabled
     ? events.filter((e): e is TimedEvent<ZoomEvent> => e.type === 'zoom')
     : [];
@@ -147,7 +171,6 @@ export function buildScene(
       resolved.zoom.duration,
     );
   }
-  const layout = computeLayout(resolved, session.viewport);
   const said = events
     .filter((e): e is TimedEvent<CaptionEvent> => e.type === 'caption' && e.text.trim() !== '')
     .sort((a, b) => a.out - b.out);
@@ -211,6 +234,8 @@ export function buildScene(
     voiceWarnings: voice.warnings,
     keys,
     urls: events.filter((e): e is TimedEvent<UrlEvent> => e.type === 'url'),
+    tabs: tabEvents,
+    frameClicks: session.events.some((e) => e.type === 'chromeClick'),
     band,
     bandOpen: bandTrack(times, groups),
     frameIndex,
@@ -441,15 +466,16 @@ export function frameInput(scene: Scene, i: number): Input {
       : null;
   const duration = scene.options.cursor.click.duration;
   const band = scene.bandOpen[i];
+  const clicks = scene.clicks
+    .filter((m) => t >= m.out && t < m.out + duration)
+    .map((mark) => ({ mark, age: t - mark.out }));
   return {
     t,
     band,
     stage: stageAt(scene.band, band),
     camera: { scale: scene.camera.scale[i], cx: scene.camera.cx[i], cy: scene.camera.cy[i] },
     cursor,
-    clicks: scene.clicks
-      .filter((m) => t >= m.out && t < m.out + duration)
-      .map((mark) => ({ mark, age: t - mark.out })),
+    clicks,
     spotlights: scene.spotlights
       .map((event) => ({ event, amount: spotlightAmount(event, t) }))
       .filter((s) => s.amount > 0),
@@ -460,5 +486,10 @@ export function frameInput(scene: Scene, i: number): Input {
       scene.options.frame.chrome === 'browser'
         ? addressAt(scene.urls, t, scene.options.frame)
         : undefined,
+    tabs:
+      scene.options.frame.chrome === 'browser' && scene.options.frame.tabs
+        ? tabsAt(scene.tabs, t)
+        : undefined,
+    overFrame: scene.frameClicks && ((cursor?.y ?? 0) < 0 || clicks.some(({ mark }) => mark.frame)),
   };
 }

@@ -214,9 +214,14 @@ function cursorProbe(config: ProbeConfig, toStyle: (value: string) => string): v
 export class CursorStyleProbe {
   style: CursorStyle = 'default';
   pointer: Point = { x: 0, y: 0 };
+  /**
+   * The page of the active tab: the reports of other pages do not count.
+   */
+  page?: Page;
   onChange?: (style: CursorStyle) => void;
   private mainStyle = 'default';
   private childStyle = 'default';
+  private overFrame = false;
 
   /**
    * Installs the bindings and the init script. Call before the page is created.
@@ -263,7 +268,7 @@ export class CursorStyleProbe {
    * says that the pointer is over a frame.
    */
   private report(frame: Frame, page: Page, style: unknown): void {
-    if (typeof style !== 'string') {
+    if (typeof style !== 'string' || (this.page && page !== this.page)) {
       return;
     }
     if (frame === page.mainFrame()) {
@@ -271,7 +276,23 @@ export class CursorStyleProbe {
     } else {
       this.childStyle = style;
     }
-    const effective = this.mainStyle === OVER_FRAME ? this.childStyle : this.mainStyle;
+    this.update();
+  }
+
+  /**
+   * Tells whether the pointer is outside the page, on the browser frame: the cursor is
+   * then an arrow, and the page keeps the style of the last place that it saw.
+   */
+  outside(outside: boolean): void {
+    if (outside !== this.overFrame) {
+      this.overFrame = outside;
+      this.update();
+    }
+  }
+
+  private update(): void {
+    const page = this.mainStyle === OVER_FRAME ? this.childStyle : this.mainStyle;
+    const effective = this.overFrame ? 'default' : page;
     if (mapCssCursor(effective) !== effective || effective === this.style) {
       return;
     }

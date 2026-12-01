@@ -1,4 +1,11 @@
 import type { Locator, Page } from 'playwright';
+import { BACKGROUND_PRESETS } from '../render/background.ts';
+import type { TabControl } from '../render/browser.ts';
+import { computeLayout, tabControlAt, type Layout } from '../render/compositor.ts';
+import {
+  resolveOptions as resolveRenderOptions,
+  type ResolvedOptions as RenderResolved,
+} from '../render/defaults.ts';
 import {
   speechReader,
   VOICE_GAP,
@@ -16,9 +23,11 @@ import type {
   GotoOptions,
   MouseButton,
   MoveOptions,
+  NewTabOptions,
   Point,
   Rect,
   ScrollOptions,
+  Session,
   ScrollToOptions,
   ShowUrlOptions,
   Size,
@@ -29,6 +38,7 @@ import type {
   UnderlineOptions,
   ZoomToOptions,
 } from '../types.ts';
+import { settleAnimations } from './animations.ts';
 import type { CursorStyleProbe } from './cursor-style.ts';
 import { CAST_DEFAULTS, type ResolvedOptions } from './defaults.ts';
 import { caretLinePrefix, leadingWhitespace } from './editor.ts';
@@ -40,6 +50,7 @@ import {
   easeInOutCubic,
   humanMove,
   moveDuration,
+  type Bounds,
   moveEase,
   scrollDuration,
   typingDelay,
@@ -48,6 +59,7 @@ import {
 import type { Pace } from './pace.ts';
 import { createRandom, type Random } from './random.ts';
 import { hitCheck, planScroll, scrollIdle, type Block, type ScrollPlan } from './scroll.ts';
+import type { Tabs } from './tabs.ts';
 import type { Timeline } from './timeline.ts';
 
 const MOVE_TICK = 8;
@@ -91,7 +103,7 @@ export interface CallFailure {
 }
 
 export interface DirectorContext {
-  page: Page;
+  tabs: Tabs;
   options: ResolvedOptions;
   timeline: Timeline;
   pace: Pace;
@@ -137,6 +149,21 @@ function intersect(a: Rect, b: Rect): Rect | undefined {
   const right = Math.min(a.x + a.width, b.x + b.width);
   const bottom = Math.min(a.y + a.height, b.y + b.height);
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : undefined;
+}
+
+/**
+ * `bounds` grown to hold `point`.
+ */
+function withPoint(bounds: Bounds, point: Point): Bounds {
+  const { x = 0, y = 0, width, height } = bounds;
+  const left = Math.min(x, point.x);
+  const top = Math.min(y, point.y);
+  return {
+    x: left,
+    y: top,
+    width: Math.max(x + width, point.x) - left,
+    height: Math.max(y + height, point.y) - top,
+  };
 }
 
 function withoutUndefined<T extends object>(value: T): T {
@@ -186,7 +213,6 @@ function describeText(text: string): string {
  * The Cast implementation: drives the page with human-like input and logs the timeline.
  */
 export class Director implements Cast {
-  readonly page: Page;
   readonly viewport: Size;
   /**
    * The last Cast call that succeeded, for error messages.
@@ -195,6 +221,7 @@ export class Director implements Cast {
   private readonly options: ResolvedOptions;
   private readonly timeline: Timeline;
   private readonly pace: Pace;
+  private readonly browserTabs: Tabs;
   /**
    * Default time limit for Playwright waits, which run in real time.
    */
@@ -220,9 +247,19 @@ export class Director implements Cast {
    * Output time at which the voice of the last caption ends.
    */
   private voiceEnd = 0;
+  /**
+   * The layout of the render options of the script, for the places of the tab strip.
+   */
+  private frameLayout?: { options: RenderResolved; layout: Layout };
+  /**
+   * The cursor is on the tab strip, above the page, after a click on it. `frameMove` is
+   * true during a move to or from the tab strip: only these moves leave the page.
+   */
+  private onStrip = false;
+  private frameMove = false;
 
   constructor(context: DirectorContext) {
-    this.page = context.page;
+    this.browserTabs = context.tabs;
     this.options = context.options;
     this.timeline = context.timeline;
     this.pace = context.pace;
@@ -234,6 +271,14 @@ export class Director implements Cast {
     this.typingRandom = createRandom(context.options.seed ^ 0x9e3779b9);
     this.restRandom = createRandom(context.options.seed ^ 0x51ed270b);
     this.clipOf = context.speech && speechReader(context.speech);
+  }
+
+  get page(): Page {
+    return this.browserTabs.active;
+  }
+
+  get tabs(): Page[] {
+    return this.browserTabs.pages;
   }
 
   /**
@@ -313,7 +358,7 @@ export class Director implements Cast {
    * keeps it in a rectangle.
    */
   async rest(ms: number, within?: Rect): Promise<void> {
-    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min)) {
+    if (!this.options.cursor.human || this.region === 'cut' || !(ms >= REST.min) || this.onStrip) {
       await this.pace.sleep(ms);
       return;
     }
@@ -396,6 +441,10 @@ export class Director implements Cast {
       if (options.at !== undefined) {
         const { point } = await this.resolve(options.at);
         await this.moveCursor(point);
+      } else if (this.onStrip) {
+        // The page gets no wheel above it: the hand comes back to the page first.
+        const { width, height } = this.viewport;
+        await this.moveCursor({ x: clamp(this.position.x, 0, width), y: height / 2 });
       }
       const dx = delta.x ?? 0;
       const dy = delta.y ?? 0;
@@ -585,16 +634,184 @@ export class Director implements Cast {
         return;
       }
       if (options.typing ?? this.browserFrame) {
-        const text = target.replace(/^https?:\/\//, '');
-        const typing = Math.min(
-          CAST_DEFAULTS.addressMax,
-          CAST_DEFAULTS.addressPerChar * text.length,
-        );
-        this.push({ type: 'url', t: this.timeline.now(), url: target, typing });
-        await this.pace.sleep(typing + CAST_DEFAULTS.addressEnter);
+        await this.typeAddress(target);
       }
       await this.inRegion('cut', open, (t, end) => this.push({ type: 'cut', t, end }));
     });
+  }
+
+  /**
+   * Shows `url` as typed text in the address bar, then waits as a person who presses Enter.
+   */
+  private async typeAddress(url: string): Promise<void> {
+    const text = url.replace(/^https?:\/\//, '');
+    const typing = Math.min(CAST_DEFAULTS.addressMax, CAST_DEFAULTS.addressPerChar * text.length);
+    this.push({ type: 'url', t: this.timeline.now(), url, typing });
+    await this.pace.sleep(typing + CAST_DEFAULTS.addressEnter);
+  }
+
+  newTab(open: string | (() => Promise<unknown>), options: NewTabOptions = {}): Promise<Page> {
+    const call = typeof open === 'string' ? `newTab(${describeText(open)})` : 'newTab(fn)';
+    return this.step(call, async () => {
+      const timeout = options.timeout ?? this.timeout;
+      if (typeof open !== 'string') {
+        const opened = this.page.context().waitForEvent('page', { timeout });
+        // The wait fails by itself when `open` fails first.
+        opened.catch(() => {});
+        await open();
+        return this.cutOut(async () => {
+          const page = await opened.catch((error: unknown) => {
+            throw new Error(
+              `No new tab opened within ${timeout} ms. The function of cast.newTab(fn) must ` +
+                `make the page open a tab, for example with a click on a link that has ` +
+                `target="_blank".`,
+              { cause: error },
+            );
+          });
+          await this.browserTabs.open(page);
+          await this.settle(page, timeout);
+          return page;
+        });
+      }
+      const target = new URL(open, this.page.url()).href;
+      const page = await this.clickTabStrip({ control: 'new' }, () => this.browserTabs.create());
+      if (this.region !== 'cut' && (options.typing ?? this.browserFrame)) {
+        await this.typeAddress(target);
+      }
+      await this.cutOut(async () => {
+        await page.goto(target, { timeout });
+        await this.settle(page, timeout);
+      });
+      return page;
+    });
+  }
+
+  switchTab(tab: number | Page): Promise<void> {
+    const call = `switchTab(${typeof tab === 'number' ? tab : 'page'})`;
+    return this.step(call, async () => {
+      const page = this.tabPage(tab);
+      if (page === this.page) {
+        return;
+      }
+      const control = { control: 'tab' as const, tab: this.browserTabs.idOf(page) };
+      await this.clickTabStrip(control, () => this.browserTabs.select(page));
+    });
+  }
+
+  closeTab(tab?: number | Page): Promise<void> {
+    const call = `closeTab(${tab === undefined ? '' : typeof tab === 'number' ? tab : 'page'})`;
+    return this.step(call, async () => {
+      const page = this.tabPage(tab ?? this.page);
+      if (this.browserTabs.pages.length === 1) {
+        throw new Error('cast.closeTab() cannot close the last tab.');
+      }
+      const control = { control: 'close' as const, tab: this.browserTabs.idOf(page) };
+      await this.clickTabStrip(control, () => this.browserTabs.close(page));
+    });
+  }
+
+  /**
+   * Moves the cursor to a control of the tab strip and clicks it, as a person does in a
+   * browser. `act` runs in a cut, because the capture needs a moment to show another page:
+   * at the press on a tab, and at the release on a button. Without a tab strip in the
+   * video, `act` runs at once.
+   */
+  private async clickTabStrip<T>(control: TabControl, act: () => Promise<T>): Promise<T> {
+    const point = this.tabControl(control);
+    if (!point) {
+      return this.cutOut(act);
+    }
+    const start = this.timeline.now();
+    // Along the tab strip, a hand moves nearly straight: a curve would dip into the page.
+    const curvature = this.options.cursor.curvature * (this.onStrip ? 0.15 : 1);
+    await this.moveCursor(point, undefined, curvature, moveEase, true);
+    const { x, y } = point;
+    this.push({ type: 'chromeClick', t: start, at: this.timeline.now(), ...control, x, y });
+    await this.pace.sleep(this.options.pacing.beforeClick);
+    // The page gets no press: the click is on the browser frame.
+    const press = { x, y, button: 'left' as const, frame: true };
+    this.timeline.push({ type: 'mouseDown', t: this.timeline.now(), ...press });
+    const onPress = control.control === 'tab';
+    const result = onPress ? await this.cutOut(act) : undefined;
+    await this.pace.sleep(this.options.pacing.pressDuration);
+    this.timeline.push({ type: 'mouseUp', t: this.timeline.now(), ...press });
+    const released = onPress ? (result as T) : await this.cutOut(act);
+    await this.pace.sleep(this.options.pacing.afterClick);
+    return released;
+  }
+
+  /**
+   * Place of a control of the tab strip in the layout of the render options of the script,
+   * with their preset. Undefined when the video has no tab strip, and in a cut or a speed
+   * change.
+   */
+  private tabControl(control: TabControl): Point | undefined {
+    if (this.region || this.options.render?.frame?.tabs === false) {
+      return undefined;
+    }
+    if (!this.frameLayout) {
+      const session: Session = {
+        version: 1,
+        name: this.options.name,
+        createdAt: '',
+        viewport: this.viewport,
+        deviceScaleFactor: this.options.deviceScaleFactor,
+        captureMode: this.options.capture.mode,
+        frameSize: this.viewport,
+        duration: 0,
+        frames: [],
+        cursor: [],
+        events: [],
+        render: this.options.render,
+      };
+      const options = resolveRenderOptions(
+        session,
+        { frame: { tabs: true } },
+        BACKGROUND_PRESETS,
+        0,
+      );
+      this.frameLayout = { options, layout: computeLayout(options, this.viewport) };
+    }
+    const { options, layout } = this.frameLayout;
+    return tabControlAt(options, layout, this.browserTabs.views(), control);
+  }
+
+  private insideViewport(point: Point): boolean {
+    const { width, height } = this.viewport;
+    return point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height;
+  }
+
+  private tabPage(tab: number | Page): Page {
+    if (typeof tab !== 'number') {
+      return tab;
+    }
+    const pages = this.browserTabs.pages;
+    if (!Number.isInteger(tab) || tab < 0 || tab >= pages.length) {
+      throw new Error(
+        `There is no tab ${tab}: the tab strip has ${pages.length} tabs, from 0 to ` +
+          `${pages.length - 1}.`,
+      );
+    }
+    return pages[tab];
+  }
+
+  /**
+   * Waits until a new tab has loaded and its entrance animations have ended.
+   */
+  private async settle(page: Page, timeout: number): Promise<void> {
+    await page.waitForLoadState('load', { timeout });
+    await page.evaluate(settleAnimations, CAST_DEFAULTS.tabSettle).catch(() => 0);
+  }
+
+  /**
+   * Runs `fn` in a cut region, or as it is inside a cut or a speed change, which cannot
+   * hold a cut.
+   */
+  private cutOut<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.region) {
+      return fn();
+    }
+    return this.inRegion('cut', fn, (t, end) => this.push({ type: 'cut', t, end }));
   }
 
   caption(text: string, options: CaptionOptions = {}): Promise<void> {
@@ -648,6 +865,8 @@ export class Director implements Cast {
     const t = this.timeline.now();
     try {
       const result = await action();
+      // A tab that the page closed during the action is gone for the next call.
+      await this.browserTabs.idle();
       this.lastCall = `cast.${call}`;
       return result;
     } catch (error) {
@@ -706,7 +925,16 @@ export class Director implements Cast {
   }
 
   private locatorOf(target: string | Locator): Locator {
-    return typeof target === 'string' ? this.page.locator(target) : target;
+    if (typeof target === 'string') {
+      return this.page.locator(target);
+    }
+    if (target.page() !== this.page) {
+      throw new Error(
+        `The target ${describeTarget(target)} is on a page that is not in the active tab. ` +
+          `Select its tab with cast.switchTab() first, or make the target from cast.page.`,
+      );
+    }
+    return target;
   }
 
   private async resolve(target: Target, options: MoveOptions = {}): Promise<Resolved> {
@@ -916,32 +1144,50 @@ export class Director implements Cast {
   }
 
   /**
-   * Moves the cursor along a human-like path, sampled every few milliseconds.
+   * Moves the cursor along a human-like path, sampled every few milliseconds. `toStrip`
+   * marks a move to the tab strip, above the page.
    */
   private async moveCursor(
     to: Point,
     duration?: number,
     curvature = this.options.cursor.curvature,
     ease = moveEase,
+    toStrip = false,
   ): Promise<void> {
     const from = this.position;
+    const fromStrip = this.onStrip;
+    this.onStrip = toStrip;
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
     if (distance === 0) {
       return;
     }
-    // A move of less than one pixel takes no time, also with a duration.
-    const length = (stretch: number) =>
-      distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
-    // A drag keeps the usual path: the element that it moves must not go past its place.
-    if (this.options.cursor.human && ease === moveEase) {
-      const move = humanMove(from, to, curvature, this.motionRandom, this.viewport);
-      await this.follow(length(move.stretch), (progress) =>
-        progress >= 1 ? to : move.path(progress),
-      );
-      return;
+    // Only a move to or from the tab strip leaves the page. To the strip, the path can go
+    // up to a little above the middle of the tabs.
+    const { width, height } = this.viewport;
+    let area: Bounds = this.viewport;
+    if (toStrip) {
+      area = withPoint({ x: 0, y: 1.5 * to.y, width, height: height - 1.5 * to.y }, from);
+    } else if (fromStrip) {
+      area = withPoint(this.viewport, from);
     }
-    const path = cursorPath(from, to, curvature, this.motionRandom, this.viewport);
-    await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
+    this.frameMove = toStrip || fromStrip;
+    try {
+      // A move of less than one pixel takes no time, also with a duration.
+      const length = (stretch: number) =>
+        distance < 1 ? 0 : (duration ?? moveDuration(distance, this.options.cursor) * stretch);
+      // A drag keeps the usual path: the element that it moves must not go past its place.
+      if (this.options.cursor.human && ease === moveEase) {
+        const move = humanMove(from, to, curvature, this.motionRandom, area);
+        await this.follow(length(move.stretch), (progress) =>
+          progress >= 1 ? to : move.path(progress),
+        );
+        return;
+      }
+      const path = cursorPath(from, to, curvature, this.motionRandom, area);
+      await this.follow(length(1), (progress) => (progress >= 1 ? to : path(ease(progress))));
+    } finally {
+      this.frameMove = false;
+    }
   }
 
   /**
@@ -952,6 +1198,9 @@ export class Director implements Cast {
       const point = at(progress);
       this.position = point;
       this.cursorStyle.pointer = point;
+      if (this.frameMove) {
+        this.cursorStyle.outside(!this.insideViewport(point));
+      }
       this.timeline.sample(point, t);
       return () => this.page.mouse.move(point.x, point.y);
     });

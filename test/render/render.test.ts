@@ -391,6 +391,25 @@ test('the browser frame adds a toolbar in the light or dark theme', async () => 
   assert.ok((await bar('dark')) < 0.1);
 });
 
+test('the browser frame has a tab strip when the recording opens a tab', () => {
+  const opened: Session = {
+    ...session,
+    events: [
+      ...session.events,
+      { type: 'tab', t: 0, action: 'open', tab: 0, index: 0, title: 'Home' },
+      { type: 'tab', t: 500, action: 'open', tab: 1, index: 1, title: 'Docs' },
+    ],
+  };
+  const browser = { frame: { chrome: 'browser' as const } };
+  const tabs = buildScene(opened, browser);
+  assert.equal(tabs.options.frame.tabs, true);
+  assert.equal(tabs.layout.bar, 52 + 42);
+  assert.equal(buildScene(session, browser).options.frame.tabs, false);
+  const off = buildScene(opened, { frame: { chrome: 'browser', tabs: false } });
+  assert.equal(off.layout.bar, 52);
+  assert.equal(buildScene(session, { frame: { chrome: 'browser', tabs: true } }).layout.bar, 94);
+});
+
 test('a caption is in the middle of the band, also with the browser frame', async () => {
   for (const chrome of ['none', 'browser'] as const) {
     const options = { frame: { chrome } };

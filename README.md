@@ -2,8 +2,6 @@
 
 Automated, polished screencasts of web apps. Built for agents.
 
-<!-- Demo video: upload the README demo to GitHub and put its link on the next line. -->
-
 https://github.com/user-attachments/assets/086be325-b794-4391-9ec5-87e619862c43
 
 You write a short script that says what happens on the page and where the camera looks.
@@ -49,6 +47,11 @@ It works with anything that opens in a browser.
       <video src="https://github.com/user-attachments/assets/0744194b-3637-4dfc-8a38-6e11b6693dee" width="100%" controls></video>
       <b><a href="examples/orbit-human.ts">Human cursor</a>.</b>
       The cursor moves as in a live demo, and circles or underlines an element.
+    </td>
+    <td valign="top">
+      <video src="https://github.com/user-attachments/assets/22e76702-fd2e-422a-bfc1-b8a4089ed696" width="100%" controls></video>
+      <b><a href="examples/jupyterlab-tabs.ts">Browser tabs</a>.</b>
+      The app opens a new tab, and the cursor clicks the tab strip to switch and close tabs.
     </td>
   </tr>
 </table>
@@ -112,6 +115,7 @@ A target is a Playwright locator, a selector, a point or a rectangle.
 | `select(target, values)`                       | Chooses options of a native `<select>`           |
 | `type(text)`, `press('Shift+Enter')`           | Human typing and shortcuts                       |
 | `goto(url)`, `showUrl()`                       | Opens a URL; shows the URL in the browser frame  |
+| `newTab(fn)`, `switchTab(0)`, `closeTab()`     | Opens, selects and closes browser tabs           |
 | `zoomTo(target)`, `zoom('close')`, `zoomOut()` | Camera moves                                     |
 | `wait(ms)`, `cut(fn)`, `speed(rate, fn)`       | Hold a shot, remove a wait, play a part faster   |
 | `caption(text)`                                | A caption on the backdrop, or animated subtitles |
@@ -120,6 +124,22 @@ A target is a Playwright locator, a selector, a point or a rectangle.
 
 Use `cast` for every action that the viewer must see. `cast.page` is the Playwright page, for
 waits and for reading state. Most calls take options: see [Call options](#call-options).
+
+Tabs are opt-in. A page that the app opens in a new tab stays out of the video, and the
+script continues on the same page. To show the new tab, wrap the action in `cast.newTab(fn)`:
+the video shows the tab without its load, and `cast.page` is then its page. The browser frame
+then shows a tab strip, and the cursor clicks it as a person does: `switchTab` clicks the tab,
+`closeTab` clicks its close button, and `newTab(url)` clicks the new tab button before it
+types the URL:
+
+```ts
+const docs = await cast.newTab(() => cast.click(page.getByRole('link', { name: 'Docs' })));
+await cast.click(docs.getByRole('link', { name: 'Install' }));
+await cast.switchTab(0);
+await cast.closeTab(1);
+```
+
+Without the browser frame, these calls change the tab at once, with no click.
 
 A script can also have a `setup({ page })` function. It runs after the page opens and before
 the recording starts: use it to log in, to prepare data or to wait for the app.
@@ -475,6 +495,7 @@ To see a backdrop behind your app, render one frame:
 | `frame.chromeTheme` | `light`            | `light` or `dark`, for the title bar and the browser toolbar.                                                                                     |
 | `frame.address`     | `true`             | Text of the address bar. `true` shows the URL of the page, a string shows that text for the full video, and `false` leaves the address bar empty. |
 | `frame.origin`      | none               | Replaces the origin of the page URL in the address bar, for example `example.org/demo` for a site that was recorded on `localhost:8000`.          |
+| `frame.tabs`        | see the meaning    | Shows a tab strip above the toolbar of the `browser` chrome, with the title of each tab. The default is `true` when the recording opens a tab.    |
 
 With `frame.padding: 0` there is no background: the window fills the video, with square
 corners, when the viewport and the output have the same aspect ratio. Captions and keycaps are
@@ -590,6 +611,8 @@ The last argument of a call is an object of options, for example
 | Camera calls          | `wait`                | part of the move                | `true` waits for the end of the camera move, `false` does not wait, and a number is a time. By default the call waits for about a third of the move, so the next action overlaps it. |
 | `goto`                | `typing`              | see the meaning                 | `true` shows the URL as typed text in the address bar before the page opens. The default is `true` when the script selects the `browser` frame.                                      |
 | `showUrl`             | `duration`, `wait`    | `2000`, `true`                  | Time that the address bar stays large, and whether the call waits for the end.                                                                                                       |
+| `newTab`              | `typing`              | see the meaning                 | With a URL: `true` shows the URL as typed text in the address bar of the new tab. The default is `true` when the script selects the `browser` frame.                                 |
+| `newTab`              | `timeout`             | `timeout` option                | Time limit for the tab to open and load.                                                                                                                                             |
 | `caption`             | `duration`            | from the text                   | Time that the caption shows. The default is 1500 plus 55 for each character.                                                                                                         |
 | `caption`             | `wait`                | `false`                         | `true` waits for the end of the caption.                                                                                                                                             |
 | `caption`             | `highlight`           | `captions.highlight`            | Highlight color of this caption, for the `subtitles` style.                                                                                                                          |

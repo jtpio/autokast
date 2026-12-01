@@ -68,8 +68,24 @@ function bezier(p0: Point, p1: Point, p2: Point, p3: Point, s: number): Point {
   };
 }
 
-function inside(point: Point, bounds: Size): boolean {
-  return point.x >= 0 && point.y >= 0 && point.x <= bounds.width && point.y <= bounds.height;
+/**
+ * The area where a path stays: the viewport, from 0, or a box with its own top-left corner.
+ */
+export type Bounds = Size & Partial<Point>;
+
+function inside(point: Point, bounds: Bounds): boolean {
+  const { x = 0, y = 0 } = bounds;
+  return (
+    point.x >= x && point.y >= y && point.x <= x + bounds.width && point.y <= y + bounds.height
+  );
+}
+
+function keepIn(point: Point, bounds: Bounds): Point {
+  const { x = 0, y = 0 } = bounds;
+  return {
+    x: clamp(point.x, x, x + bounds.width),
+    y: clamp(point.y, y, y + bounds.height),
+  };
 }
 
 /**
@@ -82,7 +98,7 @@ export function cursorPath(
   to: Point,
   curvature: number,
   random: Random,
-  bounds?: Size,
+  bounds?: Bounds,
 ): CursorPath {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -114,7 +130,7 @@ export function cursorPath(
       return { ...to };
     }
     const p = bezier(from, c1, c2, to, s);
-    return bounds ? { x: clamp(p.x, 0, bounds.width), y: clamp(p.y, 0, bounds.height) } : p;
+    return bounds ? keepIn(p, bounds) : p;
   };
 }
 
@@ -123,10 +139,8 @@ export function cursorPath(
  */
 const OVERSHOOT_DISTANCE = 140;
 
-function within(point: Point, bounds?: Size): Point {
-  return bounds
-    ? { x: clamp(point.x, 0, bounds.width), y: clamp(point.y, 0, bounds.height) }
-    : point;
+function within(point: Point, bounds?: Bounds): Point {
+  return bounds ? keepIn(point, bounds) : point;
 }
 
 /**
@@ -140,7 +154,7 @@ export function humanMove(
   to: Point,
   curvature: number,
   random: Random,
-  bounds?: Size,
+  bounds?: Bounds,
 ): { path: CursorPath; stretch: number } {
   const dx = to.x - from.x;
   const dy = to.y - from.y;

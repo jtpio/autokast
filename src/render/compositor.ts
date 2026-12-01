@@ -1,5 +1,5 @@
 import { createCanvas, type Canvas, type Image, type SKRSContext2D } from '@napi-rs/canvas';
-import type { CursorStyle, Rect, Size, SpotlightEvent } from '../types.ts';
+import type { CursorStyle, Point, Rect, Size, SpotlightEvent } from '../types.ts';
 import type { CameraState } from './camera.ts';
 import { luminance, parseColor, rgba, type Rgba } from './color.ts';
 import {
@@ -35,7 +35,19 @@ import {
 import { bandHeight, contentMap, type BandLayout, type StageTransform } from './stage.ts';
 import { drawSubtitle, subtitleZone, type SubtitleCue, type SubtitleStyle } from './subtitles.ts';
 import type { TimedEvent } from './timeline.ts';
-import { BROWSER_BAR, drawAddressLens, drawBrowserBar, type Address } from './browser.ts';
+import {
+  BROWSER_BAR,
+  drawAddressLens,
+  drawBrowserBar,
+  drawTabStrip,
+  TAB_INSET,
+  TAB_STRIP,
+  tabColors,
+  tabControlPoint,
+  type Address,
+  type TabControl,
+  type TabView,
+} from './browser.ts';
 
 /**
  * Placement of the frame at rest, in output pixels.
@@ -97,6 +109,48 @@ export function restImageSize(layout: Layout, frameSize: Size): Size {
   return { width, height: Math.max(1, Math.round((width * frameSize.height) / frameSize.width)) };
 }
 
+/**
+ * First free x on the bar after the window buttons.
+ */
+function barLeft(layout: Layout): number {
+  return layout.window.x + 67.6 * layout.unit;
+}
+
+/**
+ * The tab strip of the browser frame, at the top of the window.
+ */
+function tabStripRow(layout: Layout): Rect {
+  const w = layout.window;
+  return { x: w.x, y: w.y, width: w.width, height: TAB_STRIP * layout.unit };
+}
+
+/**
+ * Middle of a control of the tab strip in viewport pixels, at rest: above the page, so
+ * `y` is below 0. Undefined when the frame has no tab strip or does not show the control.
+ */
+export function tabControlAt(
+  options: ResolvedOptions,
+  layout: Layout,
+  tabs: TabView[],
+  control: TabControl,
+): Point | undefined {
+  if (options.frame.chrome !== 'browser' || !options.frame.tabs) return undefined;
+  const row = tabStripRow(layout);
+  const point = tabControlPoint(row, layout.unit, barLeft(layout), tabs, control);
+  if (!point) return undefined;
+  const { content, k } = layout;
+  return { x: (point.x - content.x) / k, y: (point.y - content.y) / k };
+}
+
+/**
+ * Height of the window chrome above the content, in units.
+ */
+function chromeHeight(options: ResolvedOptions): number {
+  const { chrome, tabs } = options.frame;
+  if (chrome === 'browser') return BROWSER_BAR + (tabs ? TAB_STRIP : 0);
+  return chrome === 'window' ? BAR_HEIGHT : 0;
+}
+
 function gcd(a: number, b: number): number {
   return b ? gcd(b, a % b) : a;
 }
@@ -111,8 +165,7 @@ export function computeLayout(options: ResolvedOptions, viewport: Size): Layout 
   const unit = options.unit;
   const p = options.frame.padding;
   const pad = p < 1 ? p * Math.min(w, h) : p * unit;
-  const chrome = options.frame.chrome;
-  const bar = (chrome === 'browser' ? BROWSER_BAR : chrome === 'window' ? BAR_HEIGHT : 0) * unit;
+  const bar = chromeHeight(options) * unit;
   const aspect = viewport.width / viewport.height;
   let cw = Math.max(16, Math.min(w - 2 * pad, (h - 2 * pad - bar) * aspect));
   const vw = Math.round(viewport.width);
@@ -180,9 +233,14 @@ export interface FrameInput {
   subtitles?: SubtitleCue[];
   keys: KeyCue[];
   /**
-   * Text of the address bar, for the browser frame.
+   * Text of the address bar, and the tabs of the tab strip, for the browser frame.
    */
   address?: Address;
+  tabs?: TabView[];
+  /**
+   * The cursor or a click is on the browser frame, after a click on the tab strip.
+   */
+  overFrame?: boolean;
 }
 
 /**
@@ -395,7 +453,11 @@ export class Compositor {
    */
   prepareClick(mark: ClickMark, image: Image | null): void {
     let lum = 1;
-    if (image) {
+    if (mark.frame) {
+      // A click on the tab strip has the strip below it, not the page.
+      const dark = this.options.frame.chromeTheme === 'dark';
+      lum = luminance(parseColor(tabColors(dark).strip)!);
+    } else if (image) {
       const s = image.width / this.layout.viewport.width;
       const half = 18 * s;
       const p = this.probe.getContext('2d');
@@ -433,7 +495,7 @@ export class Compositor {
     this.drawBase(ctx, fa, fe, ff);
 
     ctx.setTransform(fa, 0, 0, fa, fe, ff);
-    if (L.bar > 0) this.drawChrome(ctx, input.address);
+    if (L.bar > 0) this.drawChrome(ctx, input.address, input.tabs);
 
     ctx.save();
     const c = L.content;
@@ -456,6 +518,16 @@ export class Compositor {
       const vp = { x: 0, y: 0, ...L.viewport };
       for (const sp of input.spotlights) drawSpotlight(ctx, sp.event, sp.amount, vp, L.unit);
     }
+    ctx.restore();
+
+    // A click on a tab puts the cursor on the browser frame: it then shows over the frame.
+    // Otherwise the page clips it, as without tabs.
+    ctx.save();
+    ctx.setTransform(fa, 0, 0, fa, fe, ff);
+    ctx.beginPath();
+    if (input.overFrame) ctx.roundRect(L.window.x, L.window.y, L.window.width, L.window.height, rr);
+    else ctx.roundRect(c.x, c.y, c.width, c.height, L.bar > 0 ? [0, 0, rr, rr] : rr);
+    ctx.clip();
     for (const { mark, age } of input.clicks) {
       const color = this.clickColor(mark);
       const scale = s * st.scale * L.unit;
@@ -479,7 +551,8 @@ export class Compositor {
     if (input.address && this.options.frame.chrome === 'browser') {
       const dark = this.options.frame.chromeTheme === 'dark';
       ctx.setTransform(fa, 0, 0, fa, fe, ff);
-      drawAddressLens(ctx, L.window, L.bar, L.unit, dark, this.barLeft(), input.address);
+      const { row, left } = this.toolbar();
+      drawAddressLens(ctx, row, L.unit, dark, left, input.address);
     }
     // The band cover, the captions and the keycaps are in output pixels.
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -833,28 +906,51 @@ export class Compositor {
   }
 
   /**
-   * First free x on the bar after the window buttons.
+   * The toolbar row of the browser frame, below the tab strip if there is one, and the
+   * first free x on it.
    */
-  private barLeft(): number {
-    return this.layout.window.x + 67.6 * this.layout.unit;
+  private toolbar(): { row: Rect; left: number } {
+    const L = this.layout;
+    const w = L.window;
+    if (!this.options.frame.tabs) {
+      return { row: { x: w.x, y: w.y, width: w.width, height: L.bar }, left: barLeft(L) };
+    }
+    const strip = TAB_STRIP * L.unit;
+    return {
+      row: { x: w.x, y: w.y + strip, width: w.width, height: L.bar - strip },
+      left: w.x + 4 * L.unit,
+    };
   }
 
-  private drawChrome(ctx: SKRSContext2D, address?: Address): void {
+  private drawChrome(ctx: SKRSContext2D, address?: Address, tabs?: TabView[]): void {
     const L = this.layout;
     const u = L.unit;
     const w = L.window;
     const dark = this.options.frame.chromeTheme === 'dark';
     const theme = CHROME[dark ? 'dark' : 'light'];
-    const g = ctx.createLinearGradient(0, w.y, 0, w.y + L.bar);
-    g.addColorStop(0, theme.bar);
-    g.addColorStop(1, theme.barShade);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.roundRect(w.x, w.y, w.width, L.bar + L.radius, [L.radius, L.radius, 0, 0]);
-    ctx.fill();
+    const browser = this.options.frame.chrome === 'browser';
+    const strip = browser && this.options.frame.tabs ? TAB_STRIP * u : 0;
+    if (strip > 0) {
+      const colors = tabColors(dark);
+      ctx.fillStyle = colors.strip;
+      ctx.beginPath();
+      ctx.roundRect(w.x, w.y, w.width, L.bar + L.radius, [L.radius, L.radius, 0, 0]);
+      ctx.fill();
+      ctx.fillStyle = colors.toolbar;
+      ctx.fillRect(w.x, w.y + strip, w.width, L.bar - strip);
+    } else {
+      const g = ctx.createLinearGradient(0, w.y, 0, w.y + L.bar);
+      g.addColorStop(0, theme.bar);
+      g.addColorStop(1, theme.barShade);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(w.x, w.y, w.width, L.bar + L.radius, [L.radius, L.radius, 0, 0]);
+      ctx.fill();
+    }
     ctx.fillStyle = theme.separator;
     ctx.fillRect(w.x, w.y + L.bar - u, w.width, u);
-    const cy = w.y + L.bar / 2;
+    // With tabs, the window buttons line up with the middle of the tabs.
+    const cy = strip > 0 ? w.y + (strip + TAB_INSET * u) / 2 : w.y + L.bar / 2;
     const dot = 6.6 * u;
     DOTS.forEach((color, i) => {
       ctx.beginPath();
@@ -865,9 +961,13 @@ export class Compositor {
       ctx.strokeStyle = theme.dotBorder;
       ctx.stroke();
     });
-    if (this.options.frame.chrome === 'browser') {
+    if (browser) {
+      if (strip > 0) {
+        drawTabStrip(ctx, tabStripRow(L), u, dark, barLeft(L), tabs ?? []);
+      }
       const none = { host: '', path: '', focus: 0 };
-      drawBrowserBar(ctx, w, L.bar, u, dark, this.barLeft(), address ?? none);
+      const { row, left } = this.toolbar();
+      drawBrowserBar(ctx, row, u, dark, left, address ?? none);
       return;
     }
     const title = this.options.frame.title;

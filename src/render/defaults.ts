@@ -45,6 +45,7 @@ export interface ResolvedOptions {
     chromeTheme: 'light' | 'dark';
     address: boolean | string;
     origin: string;
+    tabs: boolean;
   };
   cursor: {
     visible: boolean;
@@ -122,6 +123,7 @@ export const DEFAULTS = {
     chromeTheme: 'light',
     address: true,
     origin: '',
+    tabs: undefined as boolean | undefined,
   },
   cursor: {
     visible: true,
@@ -242,6 +244,13 @@ function evenSize(size: Size, pixelFormat: string): Size {
 }
 
 /**
+ * True when the recording opens a second tab.
+ */
+function opensTab(session: Session): boolean {
+  return session.events.filter((e) => e.type === 'tab' && e.action === 'open').length > 1;
+}
+
+/**
  * Resolves render options: defaults, then the session's options, then `options`. A preset
  * applies at its own level, under the other options of that level.
  */
@@ -285,6 +294,7 @@ export function resolveOptions(
     frame: {
       ...(merged.frame as ResolvedOptions['frame']),
       shadow: shadow === false ? false : { ...DEFAULT_SHADOW, ...(shadow as ResolvedShadow) },
+      tabs: merged.frame.tabs ?? opensTab(session),
     },
     cursor: merged.cursor as ResolvedOptions['cursor'],
     zoom: {

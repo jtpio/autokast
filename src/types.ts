@@ -84,6 +84,10 @@ export interface MouseButtonEvent extends Point {
   type: 'mouseDown' | 'mouseUp';
   t: number;
   button: MouseButton;
+  /**
+   * True for a click on the browser frame, such as a tab: the page does not get it.
+   */
+  frame?: boolean;
 }
 
 /**
@@ -199,6 +203,36 @@ export interface UrlEvent {
 }
 
 /**
+ * A change of the browser tabs. `open` adds the tab at `index` of the tab strip and selects
+ * it, `select` selects it, `close` removes it, and `title` changes its title. `tab` is the
+ * id of the tab: 0 for the first one, then one more for each new tab.
+ */
+export interface TabEvent {
+  type: 'tab';
+  t: number;
+  action: 'open' | 'select' | 'close' | 'title';
+  tab: number;
+  index?: number;
+  title?: string;
+}
+
+/**
+ * A click on a control of the browser frame: a tab, the close button of a tab, or the
+ * button that opens a new tab. The cursor goes to the control from `t` and is on it from
+ * `at`, at `x`, `y`: viewport pixels, above the page, where the layout of the script draws
+ * the control. The render moves the cursor to the place where its own layout draws it.
+ */
+export interface ChromeClickEvent {
+  type: 'chromeClick';
+  t: number;
+  at: number;
+  control: 'tab' | 'close' | 'new';
+  tab?: number;
+  x: number;
+  y: number;
+}
+
+/**
  * One Cast call with its start and end time, for inspection and debugging.
  */
 export interface ActionEvent {
@@ -219,7 +253,9 @@ export type TimelineEvent =
   | CaptionEvent
   | SpotlightEvent
   | MarkerEvent
-  | UrlEvent;
+  | UrlEvent
+  | TabEvent
+  | ChromeClickEvent;
 
 /**
  * The content of `session.json`.
@@ -559,6 +595,18 @@ export interface ShowUrlOptions {
   wait?: boolean;
 }
 
+export interface NewTabOptions {
+  /**
+   * Time limit for the new tab to open and load, in milliseconds.
+   */
+  timeout?: number;
+  /**
+   * With a URL: shows the URL as typed text in the address bar before the page opens.
+   * Default: true when the script selects the browser frame, false otherwise.
+   */
+  typing?: boolean;
+}
+
 export interface SpotlightOptions {
   duration?: number;
   padding?: number;
@@ -571,6 +619,9 @@ export interface SpotlightOptions {
  * Every method adds to the timeline at the current record time.
  */
 export interface Cast {
+  /**
+   * The page of the active tab.
+   */
   readonly page: Page;
   readonly viewport: Size;
 
@@ -617,6 +668,27 @@ export interface Cast {
    * frame.
    */
   showUrl(options?: ShowUrlOptions): Promise<void>;
+  /**
+   * Opens a new tab and continues in it: `cast.page` is then the page of that tab. With a
+   * function, the page opens the tab (`fn` clicks a link with `target="_blank"`, for
+   * example). With a URL, the tab opens empty, and the URL is typed in the address bar
+   * as with `cast.goto`. The load of the page is removed from the video. Resolves with
+   * the page of the new tab.
+   */
+  newTab(open: string | (() => Promise<unknown>), options?: NewTabOptions): Promise<Page>;
+  /**
+   * Selects a tab: its position in the tab strip (0 is the first tab) or its page.
+   */
+  switchTab(tab: number | Page): Promise<void>;
+  /**
+   * Closes a tab, by default the active one. The tab that was active before it is then
+   * the active tab.
+   */
+  closeTab(tab?: number | Page): Promise<void>;
+  /**
+   * The pages of the open tabs, in the order of the tab strip.
+   */
+  readonly tabs: Page[];
 
   zoomTo(target: Target, options?: ZoomToOptions): Promise<void>;
   /**
@@ -700,6 +772,11 @@ export interface FrameOptions {
    * `jupyterlite.github.io/demo` for a site that was recorded on `localhost:8000`.
    */
   origin?: string;
+  /**
+   * Shows a tab strip above the toolbar of the browser frame, with the title of each tab.
+   * Default: true when the recording opens a second tab, false otherwise.
+   */
+  tabs?: boolean;
 }
 
 export interface ClickEffectOptions {

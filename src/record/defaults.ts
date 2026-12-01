@@ -56,6 +56,10 @@ export const CAST_DEFAULTS = {
   addressMax: 1500,
   addressEnter: 380,
   addressShow: 2000,
+  /**
+   * Longest wait for the entrance animations of a new tab.
+   */
+  tabSettle: 2000,
   dragHold: 110,
   dragSlowdown: 1.6,
   dragMinDuration: 700,

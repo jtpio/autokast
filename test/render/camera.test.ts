@@ -421,3 +421,28 @@ test('auto zoom zooms in before the first click, pans to far clicks, and zooms o
     ],
   );
 });
+
+test('auto zoom is out before the cursor goes to the tab strip, and does not zoom on it', () => {
+  const events = [
+    { type: 'mouseDown', t: 2000, out: 2000, x: 200, y: 200, button: 'left' },
+    { type: 'chromeClick', t: 3000, out: 3000, at: 3300, control: 'tab', tab: 0, x: 90, y: -30 },
+    { type: 'mouseDown', t: 3400, out: 3400, x: 90, y: -30, button: 'left', frame: true },
+    { type: 'mouseDown', t: 5000, out: 5000, x: 640, y: 360, button: 'left' },
+  ] as TimedEvent[];
+  const zooms = autoZoomEvents(
+    events,
+    () => ({ x: 0, y: 0 }),
+    VP,
+    { scale: 1.8, hold: 1500, mergeWindow: 2500 },
+    900,
+  );
+  assert.deepEqual(
+    zooms.map((z) => [z.out, z.focus ? 'in' : 'out']),
+    [
+      [800, 'in'],
+      [1800, 'out'],
+      [3800, 'in'],
+      [6500, 'out'],
+    ],
+  );
+});

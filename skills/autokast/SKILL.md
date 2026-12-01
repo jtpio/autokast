@@ -111,6 +111,8 @@ elements fails, so narrow it.
 | `cast.press('Shift+Enter')`                                         | Key combination (Playwright key names).                                                                                                                                                                                                                                                         |
 | `cast.goto(url)`                                                    | Opens a URL and removes the load from the video. With the browser frame, the address bar first shows the URL as typed text.                                                                                                                                                                     |
 | `cast.showUrl({ duration })`                                        | Browser frame only: makes the address bar larger for a moment (default 2 s), so that the viewer can read the URL.                                                                                                                                                                               |
+| `cast.newTab(fn)` / `cast.newTab(url)`                              | Opens a tab and continues in it: `fn` makes the page open it (a click on a `target="_blank"` link), or the cursor clicks the new tab button and the URL is typed in the address bar. Removes the load from the video. Resolves with the page of the tab.                                        |
+| `cast.switchTab(0)` / `cast.closeTab()`                             | The cursor clicks a tab (its position in the tab strip, or its page), or the close button of a tab (default: the active one; the tab that was active before it is then active). `cast.tabs` lists the pages of the tabs.                                                                        |
 | `cast.zoomTo(target, { level, scale, padding, follow })`            | Frames a target. `level` is a named zoom level (`wide`, `medium`, `close`), `scale` a number; with neither, the target plus `padding` fills the view. `follow` is `off`, `edge` or `cursor`. The next action overlaps the move; `wait: true` waits for its end.                                 |
 | `cast.zoom(level)`                                                  | Zooms on the cursor, to a level name or a number, and the camera then travels with the cursor. Use it to guide the eye across the interface without a fixed target.                                                                                                                             |
 | `cast.zoomOut()`                                                    | Back to the full view.                                                                                                                                                                                                                                                                          |
@@ -185,6 +187,17 @@ moment has motion or something new to read.
   field, before the page opens. When the page changes its own URL (a redirect, a new query),
   call `cast.showUrl()` to make the address bar larger for a moment. A zoomed shot hides the
   toolbar, so stay in the full view while the viewer must read the URL.
+- A page that the app opens in a new tab stays out of the video unless the action is wrapped
+  in `cast.newTab(fn)`:
+  `const docs = await cast.newTab(() => cast.click(link))`. The video shows the new tab and
+  cuts its load, and `cast.page` is then `docs`. Then cut the wait for the content, as after
+  `cast.goto`. A locator of a page that is not in the active tab fails: make targets from
+  `cast.page`, not from a `page` variable of an earlier tab.
+- With the browser frame, a tab strip shows the tabs, and the cursor clicks it as a person
+  does: `cast.switchTab(0)` clicks the first tab, `cast.closeTab()` clicks the close button
+  of the active tab, and `cast.newTab(url)` clicks the new tab button, then types the URL.
+  The tab strip is above the page: call `cast.zoomOut({ wait: true })` first in a zoomed
+  shot. Without the browser frame, these calls change the tab at once.
 
 **Captions**
 
@@ -340,17 +353,17 @@ overrides the `render` options of the script. To record with a preset and one mo
 
 The options that you set most:
 
-| Option                                                  | Values                                                                                                                                                      |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `size`, `fps`                                           | Default 1920x1080 at 60. A GIF has at most 25 fps and a width of 1280 pixels.                                                                               |
-| `background`                                            | A backdrop name (see below), a CSS color or an image file.                                                                                                  |
-| `frame.padding`                                         | Space around the window, also `--padding`. With 0, the page fills the video.                                                                                |
-| `frame.chrome`                                          | `window` (a title bar: set `frame.title`) or `browser` (a toolbar with an address bar that follows the page URL). `frame.chromeTheme` is `light` or `dark`. |
-| `zoom.levels`                                           | Scale of each named level, for example `--set 'zoom.levels={"close":2.6}'`. A new name adds a level.                                                        |
-| `zoom.enabled`, `captions.enabled`, `spotlight.enabled` | `false` ignores the zooms, the captions or the spotlights of the script.                                                                                    |
-| `cursor.hideAfter`                                      | Use 1000 when asked to hide the idle cursor.                                                                                                                |
-| `keystrokes.show`                                       | `shortcuts` shows the key combinations of `cast.press` as keycaps.                                                                                          |
-| `encode.quality`                                        | `draft`, `standard` (default), `high`, `max`.                                                                                                               |
+| Option                                                  | Values                                                                                                                                                                                                                 |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `size`, `fps`                                           | Default 1920x1080 at 60. A GIF has at most 25 fps and a width of 1280 pixels.                                                                                                                                          |
+| `background`                                            | A backdrop name (see below), a CSS color or an image file.                                                                                                                                                             |
+| `frame.padding`                                         | Space around the window, also `--padding`. With 0, the page fills the video.                                                                                                                                           |
+| `frame.chrome`                                          | `window` (a title bar: set `frame.title`) or `browser` (a toolbar with an address bar that follows the page URL, and a tab strip when the script opens a tab: `frame.tabs`). `frame.chromeTheme` is `light` or `dark`. |
+| `zoom.levels`                                           | Scale of each named level, for example `--set 'zoom.levels={"close":2.6}'`. A new name adds a level.                                                                                                                   |
+| `zoom.enabled`, `captions.enabled`, `spotlight.enabled` | `false` ignores the zooms, the captions or the spotlights of the script.                                                                                                                                               |
+| `cursor.hideAfter`                                      | Use 1000 when asked to hide the idle cursor.                                                                                                                                                                           |
+| `keystrokes.show`                                       | `shortcuts` shows the key combinations of `cast.press` as keycaps.                                                                                                                                                     |
+| `encode.quality`                                        | `draft`, `standard` (default), `high`, `max`.                                                                                                                                                                          |
 
 All the other options and the defaults are in "Render options" in the README.
 
@@ -387,7 +400,8 @@ Work in `realtime` while you write and adjust the script. Make the final recordi
 Rules for `frame-perfect`:
 
 - It needs the default headless Chromium: no `--headed`, no `browser.channel`.
-- Only the recorded page gets frames. Do not open a second tab in `setup` or `run`.
+- Only the page of the active tab gets frames: the clock of a background tab stops until the
+  tab is active again. Do not open a second tab in `setup`.
 - A native popup, such as a date or color picker, stops the capture: the recording fails
   after 30 s. For a `<select>`, use `cast.select`.
 - `cast.wait` and all Cast pauses are page time. `page.waitForTimeout` is real time.
