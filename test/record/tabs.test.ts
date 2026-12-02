@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
+import { describeSession } from '../../src/inspect.ts';
 import { record } from '../../src/record/index.ts';
 import { tabLabel } from '../../src/record/tabs.ts';
 import type {
@@ -30,6 +31,7 @@ before(async () => {
       'rgb(255, 0, 0)',
       `<a id="docs" href="/docs" target="_blank">Docs</a>
        <a id="news" href="/news" target="_blank">News</a>
+       <button id="popup" onclick="window.open('/popup')">Popup</button>
        <div style="height:2000px"></div>`,
     ),
     '/docs': page(
@@ -38,6 +40,15 @@ before(async () => {
       `<script>setTimeout(() => (document.title = 'Docs ready'), 100)</script>`,
     ),
     '/news': page('News', 'rgb(0, 160, 0)'),
+    '/popup': page(
+      'Loading',
+      'rgb(0, 0, 255)',
+      `<button id="rename" onclick="opener.document.title = 'Home renamed'">Rename</button>
+       <button id="save" onclick="document.title = 'Saved'">Save</button>
+       <script>
+         addEventListener('load', () => setTimeout(() => (document.title = 'example'), 500));
+       </script>`,
+    ),
     '/close': page(
       'Closer',
       'rgb(0, 160, 0)',
@@ -192,6 +203,46 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
       }
       const select = tabEvents(session).find((e) => e.action === 'select')!;
       assert.ok(select.t >= presses[0].t, 'the tab changes at the press');
+    });
+
+    it('follows the title of a tab that the page opens with window.open', async () => {
+      const { session } = await record(
+        {
+          url: server.url,
+          sessionDir: path.join(dir, `popup-${mode}`),
+          capture: { mode },
+          viewport: { width: 640, height: 400 },
+          render: { frame: { chrome: 'browser' } },
+          pacing: { startDelay: 100, endDelay: 100 },
+        },
+        async (cast) => {
+          const popup = await cast.newTab(() => cast.click('#popup'));
+          await popup.waitForFunction(() => document.title === 'example');
+          // The popup changes the title of the tab in the background.
+          await cast.click('#rename');
+          await cast.cut(async () => {
+            await cast.click('#save');
+            await popup.waitForFunction(() => document.title === 'Saved');
+          });
+        },
+      );
+      const events = tabEvents(session);
+      const titles = events.filter((e) => e.tab === 1).map((e) => e.title);
+      assert.deepEqual(titles.slice(-2), ['example', 'Saved']);
+      const changes = events.filter((e) => e.action === 'title');
+      assert.deepEqual(
+        changes.slice(-2).map((e) => [e.tab, e.title]),
+        [
+          [0, 'Home renamed'],
+          [1, 'Saved'],
+        ],
+      );
+      const cut = session.events.findLast((e) => e.type === 'cut')!;
+      const saved = changes.at(-1)!;
+      assert.ok(saved.t >= cut.t && saved.t <= cut.end, 'the title changes in the cut');
+      const timeline = describeSession(session);
+      assert.match(timeline, /tab 0 title "Home renamed"/);
+      assert.match(timeline, /tab 1 title "Saved"/);
     });
   });
 }

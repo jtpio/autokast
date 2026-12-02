@@ -5,13 +5,16 @@ import type { TabEvent, TimelineEvent } from '../types.ts';
 const TITLE_BINDING = '__autokastTitle';
 
 /**
- * Page script: reports the title of the top document each time it changes.
+ * Page script: reports the title of the top document each time it changes. A popup with the
+ * origin of its opener keeps the window of its first, empty document for the document that
+ * it loads, and this script does not run again: the listener on the window stays for it.
  */
 function titleProbe(binding: string): void {
   if (window !== window.top) {
     return;
   }
   let last: string | undefined;
+  let watched: Document | undefined;
   const report = () => {
     if (document.title === last) {
       return;
@@ -23,16 +26,19 @@ function titleProbe(binding: string): void {
     }
   };
   const watch = () => {
+    if (document !== watched) {
+      watched = document;
+      last = undefined;
+      new MutationObserver(report).observe(document.head ?? document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }
     report();
-    new MutationObserver(report).observe(document.head ?? document.documentElement, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
   };
-  if (document.readyState === 'loading') {
-    addEventListener('DOMContentLoaded', watch, { once: true });
-  } else {
+  addEventListener('DOMContentLoaded', watch);
+  if (document.readyState !== 'loading') {
     watch();
   }
 }
