@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { EncodeOptions, Size } from '../types.ts';
 import type { ResolvedOptions } from './defaults.ts';
 
@@ -62,8 +62,18 @@ export async function checkFfmpeg(binary: string): Promise<void> {
 }
 
 /**
+ * More inputs of the encoder and a filter graph that gives the audio stream `output`,
+ * which is `[voice]` when the field is not there.
+ */
+export interface AudioTrack {
+  inputs: string[];
+  filter: string;
+  output?: string;
+}
+
+/**
  * Arguments that encode raw RGBA frames from stdin into `output`. `audio` adds an audio
- * stream: more inputs, and a filter graph that gives the stream `[voice]`.
+ * stream.
  */
 export function encoderArgs(
   format: 'mp4' | 'webm' | 'mkv',
@@ -71,7 +81,7 @@ export function encoderArgs(
   fps: number,
   encode: ResolvedOptions['encode'],
   output: string,
-  audio?: { inputs: string[]; filter: string } | null,
+  audio?: AudioTrack | null,
 ): string[] {
   const input = [
     '-y',
@@ -91,7 +101,13 @@ export function encoderArgs(
     ...(audio?.inputs ?? []),
   ];
   const sound = (codec: string[]) =>
-    audio ? ['-filter_complex', audio.filter, '-map', '0:v', '-map', '[voice]', ...codec] : [];
+    audio
+      ? [
+          ...['-filter_complex', audio.filter],
+          ...['-map', '0:v', '-map', audio.output ?? '[voice]'],
+          ...codec,
+        ]
+      : [];
   if (format === 'mkv') {
     return [...input, '-c:v', 'libx264rgb', '-preset', 'ultrafast', '-qp', '0', output];
   }
@@ -182,6 +198,23 @@ export function gifArgs(input: string, output: string, fps: number, width: numbe
  */
 export function runFfmpeg(binary: string, args: string[]): Promise<void> {
   return new FfmpegProcess(binary, args).finish();
+}
+
+/**
+ * Runs ffmpeg to completion and returns what it writes to stdout and to stderr.
+ */
+export function readFfmpeg(
+  binary: string,
+  args: string[],
+): Promise<{ stdout: Buffer; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const options = { encoding: 'buffer' as const, maxBuffer: 256 * 1024 * 1024 };
+    execFile(binary, args, options, (error, stdout, stderr) => {
+      const text = stderr.toString();
+      if (error) reject(new Error(`ffmpeg failed:\n${text.trim().slice(-4000) || error.message}`));
+      else resolve({ stdout, stderr: text });
+    });
+  });
 }
 
 /**

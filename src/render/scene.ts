@@ -39,6 +39,7 @@ import { clickMarks, computeCursor, type ClickMark, type CursorTrack } from './c
 import { resolveOptions, type ResolvedOptions } from './defaults.ts';
 import { spotlightAmount } from './effects.ts';
 import { keyCueVisible, planKeys, type KeyCue } from './keycaps.ts';
+import { planSounds, type SoundCue } from './sounds.ts';
 import { bandLayout, fillEdges, stageAt, type BandLayout } from './stage.ts';
 import {
   paginate,
@@ -95,6 +96,10 @@ export interface Scene {
    */
   voice: VoiceCue[];
   voiceWarnings: string[];
+  /**
+   * Sounds of the clicks and the keys. Empty without the sounds.
+   */
+  sounds: SoundCue[];
   keys: KeyCue[];
   /**
    * Addresses of the page, in output time order, for the browser frame.
@@ -232,6 +237,7 @@ export function buildScene(
     subtitles,
     voice: voice.cues.filter((cue) => cue !== undefined),
     voiceWarnings: voice.warnings,
+    sounds: planSounds(events, resolved.sounds),
     keys,
     urls: events.filter((e): e is TimedEvent<UrlEvent> => e.type === 'url'),
     tabs: tabEvents,

@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { contactSheet, describeSession } from './inspect.ts';
 import { recordScreencast } from './record/index.ts';
+import { musicOptions, soundOptions } from './render/defaults.ts';
 import { render, renderFrame } from './render/index.ts';
 import { narrationLines } from './render/narration.ts';
 import { loadSession } from './session.ts';
@@ -32,6 +33,9 @@ Common options:
       --voice             A voice says the captions (needs ELEVENLABS_API_KEY)
       --voice-file <file> Your voice says the captions: an audio file in which you read
                           the lines of "narration" (needs ELEVENLABS_API_KEY)
+      --music <m>         Music behind the video: an audio file, or a description of the
+                          music for ElevenLabs (needs ELEVENLABS_API_KEY and a paid plan)
+      --sounds            A sound for each click and each key
       --fps <n>           Output frame rate
       --background <b>    Background: a preset name, an image file or a CSS color
       --padding <n>       Space around the window: below 1 a fraction of the short side, else pixels
@@ -112,6 +116,8 @@ function parseFlags(args: string[]) {
       vertical: { type: 'boolean' },
       voice: { type: 'boolean' },
       'voice-file': { type: 'string' },
+      music: { type: 'string' },
+      sounds: { type: 'boolean' },
       fps: { type: 'string' },
       background: { type: 'string' },
       padding: { type: 'string' },
@@ -152,6 +158,12 @@ async function renderOptions(flags: Flags, sets: string[]): Promise<RenderOption
   }
   if (flags['voice-file']) {
     options.voice = { ...options.voice, file: flags['voice-file'] };
+  }
+  if (flags.music) {
+    options.music = { ...musicOptions(options.music), ...musicOptions(flags.music) };
+  }
+  if (flags.sounds) {
+    options.sounds = { ...soundOptions(options.sounds), enabled: true };
   }
   if (flags.fps) {
     options.fps = Number(flags.fps);
