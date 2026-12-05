@@ -32,7 +32,10 @@ export type EasingName =
   | 'easeOutCubic'
   | 'easeOutQuart'
   | 'easeOutExpo'
-  | 'smooth';
+  | 'smooth'
+  | 'spring'
+  | 'snappy'
+  | 'gentle';
 
 /**
  * Cursor shapes that the renderer can draw. Unknown CSS cursors map to `default`.
