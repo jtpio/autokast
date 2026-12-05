@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EASING_NAMES, easing } from '../../src/render/easing.ts';
+import { EASING_NAMES, easing, OVERSHOOT } from '../../src/render/easing.ts';
 import { springSmooth, springStep } from '../../src/render/spring.ts';
 
 const derivative = (f: (t: number) => number, t: number, h = 1e-4) =>
   (f(Math.min(1, t + h)) - f(Math.max(0, t - h))) / (Math.min(1, t + h) - Math.max(0, t - h));
 
 test('every easing goes from 0 to 1, clamps, and never moves backward', () => {
-  for (const name of EASING_NAMES) {
+  for (const name of EASING_NAMES.filter((name) => !OVERSHOOT[name])) {
     const e = easing(name);
     assert.equal(e(0), 0, name);
     assert.ok(Math.abs(e(1) - 1) < 1e-9, name);
@@ -37,6 +37,25 @@ test('smooth starts and lands softly, with no linear middle', () => {
     const accel = derivative(e, t) - derivative(e, t - 0.01);
     assert.ok(Math.abs(accel) > 1e-4 || Math.sign(accel) !== Math.sign(prev), 'linear stretch');
     prev = accel;
+  }
+});
+
+test('spring overshoots once, then stops on the target with no velocity', () => {
+  const e = easing('spring');
+  assert.equal(e(0), 0);
+  assert.ok(Math.abs(e(1) - 1) < 1e-9);
+  assert.ok(derivative(e, 0.001) < 0.1);
+  assert.ok(Math.abs(derivative(e, 0.999)) < 0.01);
+  const values = Array.from({ length: 1001 }, (_, i) => e(i / 1000));
+  const peak = Math.max(...values);
+  assert.ok(peak > 1.05 && peak < 1.1, `peak ${peak}`);
+  assert.ok(Math.min(...values.slice(values.indexOf(peak))) >= 1 - 1e-9, 'second dip');
+});
+
+test('the fallback of each overshooting easing does not overshoot', () => {
+  for (const [name, fallback] of Object.entries(OVERSHOOT)) {
+    const e = easing(fallback);
+    for (let i = 0; i <= 1000; i++) assert.ok(e(i / 1000) <= 1 + 1e-12, `${name} at ${i}`);
   }
 });
 

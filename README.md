@@ -526,12 +526,23 @@ then over the page.
 | `zoom.follow`      | `edge`   | How the camera reacts to the cursor in a zoomed shot that does not set it: `off`, `edge` (pans when the cursor comes near the edge) or `cursor`.      |
 | `zoom.followSpeed` | `1`      | How fast the camera catches up with the cursor. 2 is twice as fast.                                                                                   |
 | `zoom.duration`    | `900`    | Duration of a camera move that does not set it.                                                                                                       |
-| `zoom.easing`      | `smooth` | `linear`, `easeInOutCubic`, `easeInOutQuart`, `easeInOutQuint`, `easeOutCubic`, `easeOutQuart`, `easeOutExpo` or `smooth`.                            |
+| `zoom.easing`      | `smooth` | Curve of a camera move: see the list below.                                                                                                           |
 | `zoom.maxScale`    | `3`      | Upper limit of the zoom scale.                                                                                                                        |
 | `zoom.mode`        | `camera` | `camera` makes the window larger than the video. `crop` zooms inside a window that does not move.                                                     |
 | `zoom.edges`       | `fill`   | `camera` mode, for a zoomed shot at an edge of the page: `fill` fills the video with the page, `keep` keeps the window edge and the backdrop in view. |
 | `zoom.auto`        | `false`  | `true` adds zooms on clicks and typing when the script has no zoom. Also an object: `{ scale: 1.8, hold: 1500, mergeWindow: 2500 }`.                  |
 | `zoom.motionBlur`  | `0`      | Motion blur of the camera moves, from 0 (off) to 1.                                                                                                   |
+
+`zoom.easing` takes one of these curves:
+
+- `smooth`: a quick but soft start and a long, soft landing.
+- `spring`: a spring that goes about 7% past the target and comes back. Where the view has
+  no room to go past the target, for example in a zoom out to the full view, the move lands
+  like `snappy`.
+- `snappy`: a spring that arrives quickly and settles, with no overshoot.
+- `gentle`: a slow, even start and landing.
+- `linear`, `easeInOutCubic`, `easeInOutQuart`, `easeInOutQuint`, `easeOutCubic`,
+  `easeOutQuart` and `easeOutExpo`: the usual curves.
 
 `zoom.levels` takes any names. With `levels: { hero: 2.8 }`, `cast.zoom('hero')` and
 `cast.zoomTo(target, { level: 'hero' })` use that level, and the default levels stay.

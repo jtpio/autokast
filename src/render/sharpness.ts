@@ -36,8 +36,9 @@ export function captureEnlargement(
   const { viewport, frameSize } = scene.session;
   let best = -1;
   let ks = 0;
+  const { scale: camera, settled } = scene.camera;
   for (let i = from; i < to; i++) {
-    const scale = contentScale(scene, i);
+    const scale = (contentScale(scene, i) * settled[i]) / camera[i];
     if (scale > ks * (1 + 1e-6)) {
       ks = scale;
       best = i;
@@ -47,7 +48,7 @@ export function captureEnlargement(
   return {
     ratio: (ks * viewport.width) / frameSize.width,
     t: scene.times[best],
-    zoom: scene.camera.scale[best],
+    zoom: settled[best],
     neededScale: Math.ceil(ks / SHARP_LIMIT - 1e-9),
   };
 }
