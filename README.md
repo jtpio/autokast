@@ -413,6 +413,10 @@ In a script, set `render: { music: 'calm.mp3' }`, or an object with more options
 render: { music: { file: 'calm.mp3', volume: 0.3, start: 12000 } }
 ```
 
+autokast has no music of its own: use a track that you have the rights to. A track in the
+public domain (CC0) needs no credit. A track with a CC BY licence needs a credit to its
+author where you publish the video.
+
 The render first gives each track the same loudness, so a `music.volume` sounds the same with
 each track. The music fades in at the start of the video and fades out at the end. While the
 voice speaks, the music goes down to the share `music.duck` of its volume, and it comes back
@@ -420,10 +424,11 @@ after the voice. A track that is shorter than the video starts again.
 
 ### Sounds
 
-`--sounds` uses built-in sounds, which need no file and no network. A click has a sound when
-the mouse button goes down and a softer sound when it goes up. Each character that the script
-types has a key sound, and each shortcut too. The sounds are a little different from one to
-the next. In a script, set `render: { sounds: true }`.
+`--sounds` uses built-in sounds, which are in the package and need no network. A click has a
+sound when the mouse button goes down and a softer sound when it goes up. Each character that
+the script types has a key sound, and each shortcut too: the key sounds are recordings of a
+mechanical keyboard ([credits](assets/sounds/README.md)). The sounds are a little different
+from one to the next. In a script, set `render: { sounds: true }`.
 
 `sounds.click` and `sounds.key` replace a built-in sound with a file, with a list of files
 that the render uses in turn, or with a description for the ElevenLabs sound effects API:

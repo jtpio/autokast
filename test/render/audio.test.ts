@@ -16,7 +16,7 @@ import {
 } from '../../src/render/music.ts';
 import { buildScene } from '../../src/render/scene.ts';
 import {
-  builtInSounds,
+  clickSounds,
   loadSounds,
   mixSounds,
   planSounds,
@@ -247,19 +247,35 @@ test('each click and key of the video has a sound', () => {
   assert.deepEqual(buildScene(session).sounds, []);
 });
 
-test('the built-in sounds are short, different, and the same each time', () => {
-  const bank = builtInSounds();
-  for (const sounds of Object.values(bank)) {
+test('the built-in sounds are short, different, and the same each time', async () => {
+  const peak = (sound: Float32Array) =>
+    sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  const clicks = clickSounds();
+  for (const sounds of [clicks.press, clicks.release]) {
     assert.equal(sounds.length, 5);
     for (const sound of sounds) {
       assert.ok(sound.length < 0.1 * SAMPLE_RATE);
-      const peak = sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-      assert.ok(Math.abs(peak - 1) < 1e-6);
+      assert.ok(Math.abs(peak(sound) - 1) < 1e-6);
       assert.equal(Math.abs(sound[0]), 0);
     }
     assert.notDeepEqual(sounds[0], sounds[1]);
   }
-  assert.deepEqual(builtInSounds().press[2], bank.press[2]);
+  assert.deepEqual(clickSounds().press[2], clicks.press[2]);
+
+  // The key sounds are recordings in the package: they need no key and no network.
+  mock.method(globalThis, 'fetch', async () => assert.fail('a request'));
+  const sounds = buildScene(session, { sounds: true }).options.sounds;
+  const bank = await loadSounds(path.join(dir, 'none'), sounds, 'ffmpeg');
+  assert.deepEqual(bank.press, clicks.press);
+  assert.deepEqual(bank.release, clicks.release);
+  assert.equal(bank.key.length, 12);
+  for (const sound of bank.key) {
+    assert.ok(sound.length > 0.05 * SAMPLE_RATE && sound.length < 0.4 * SAMPLE_RATE);
+    assert.ok(Math.abs(peak(sound) - 1) < 1e-6);
+  }
+  assert.notDeepEqual(bank.key[0], bank.key[1]);
+  const own = await loadSounds(path.join(dir, 'none'), { ...sounds, key: false }, 'ffmpeg');
+  assert.deepEqual(own.key, []);
 });
 
 test('a sound from a file loses the silence around it', () => {

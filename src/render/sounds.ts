@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { SoundSource } from '../types.ts';
 import type { ResolvedOptions } from './defaults.ts';
 import { requestAudio } from './elevenlabs.ts';
@@ -44,7 +45,14 @@ const GENERATED_SOUND = 0.5;
  * Number of built-in sounds of each kind. The sounds of one kind are a little different,
  * so that a run of clicks or keys does not sound like a machine.
  */
-const VARIANTS = 5;
+const CLICK_VARIANTS = 5;
+const KEY_VARIANTS = 12;
+
+/**
+ * Directory of the built-in key sounds in the package: recordings of key presses on a
+ * mechanical keyboard. This path is the same from the source and from the build.
+ */
+const KEY_SOUNDS = fileURLToPath(new URL('../../assets/sounds/', import.meta.url));
 
 /**
  * One sound in the video, at the output time `at`: the mouse button goes down (`press`)
@@ -97,7 +105,7 @@ function random(seed: number): () => number {
 }
 
 /**
- * The shape of a built-in sound: a hit on a small hard part. A burst of noise is the
+ * The shape of a built-in click sound: a hit on a small hard part. A burst of noise is the
  * contact, and tones that fade fast are the part that rings. Times are milliseconds.
  */
 interface Strike {
@@ -136,20 +144,8 @@ const RELEASE: Strike = {
   noise: { level: 0.7, decay: 0.9, low: 3500, high: 14000 },
 };
 
-const KEY: Strike = {
-  length: 80,
-  tones: [
-    [160, 0.3, 12],
-    [430, 0.4, 10],
-    [1150, 1, 7],
-    [2300, 0.6, 4.5],
-    [3900, 0.3, 2.6],
-  ],
-  noise: { level: 0.85, decay: 2.8, low: 700, high: 6000 },
-};
-
 /**
- * Makes one built-in sound. `rand` moves each tone a little, which gives the variants.
+ * Makes one built-in click sound. `rand` moves each tone a little, which gives the variants.
  */
 function strike(shape: Strike, rand: () => number): Float32Array {
   const samples = new Float32Array(Math.round((shape.length * SAMPLE_RATE) / 1000));
@@ -192,14 +188,15 @@ function normalize(samples: Float32Array): Float32Array {
 }
 
 /**
- * The built-in sounds: they need no file and no network, and they are the same each time.
+ * The built-in sounds of a click, which the code makes: they need no file, and they are
+ * the same each time.
  */
-export function builtInSounds(): SoundBank {
+export function clickSounds(): Pick<SoundBank, 'press' | 'release'> {
   const variants = (shape: Strike, seed: number) => {
     const rand = random(seed);
-    return Array.from({ length: VARIANTS }, () => strike(shape, rand));
+    return Array.from({ length: CLICK_VARIANTS }, () => strike(shape, rand));
   };
-  return { press: variants(PRESS, 11), release: variants(RELEASE, 23), key: variants(KEY, 37) };
+  return { press: variants(PRESS, 11), release: variants(RELEASE, 23) };
 }
 
 /**
@@ -280,6 +277,16 @@ async function sourceSounds(
 }
 
 /**
+ * The built-in sounds of a key: the recordings in the package.
+ */
+function keySounds(ffmpeg: string): Promise<Float32Array[]> {
+  const files = Array.from(Array(KEY_VARIANTS).keys(), (i) =>
+    path.join(KEY_SOUNDS, `key-${String(i + 1).padStart(2, '0')}.mp3`),
+  );
+  return Promise.all(files.map((file) => readSound(file, ffmpeg)));
+}
+
+/**
  * Returns the sounds of the clicks and the keys: the built-in sounds, the files of the
  * options, or sounds that the ElevenLabs API makes from a description and keeps in `dir`.
  */
@@ -289,11 +296,12 @@ export async function loadSounds(
   ffmpeg: string,
 ): Promise<SoundBank> {
   const { click, key } = sounds;
-  const builtIn = click === true || key === true ? builtInSounds() : null;
+  const builtIn = click === true ? clickSounds() : null;
   return {
-    press: click === true ? builtIn!.press : await sourceSounds(click, 'sounds.click', dir, ffmpeg),
-    release: click === true ? builtIn!.release : [],
-    key: key === true ? builtIn!.key : await sourceSounds(key, 'sounds.key', dir, ffmpeg),
+    press: builtIn?.press ?? (await sourceSounds(click, 'sounds.click', dir, ffmpeg)),
+    release: builtIn?.release ?? [],
+    key:
+      key === true ? await keySounds(ffmpeg) : await sourceSounds(key, 'sounds.key', dir, ffmpeg),
   };
 }
 

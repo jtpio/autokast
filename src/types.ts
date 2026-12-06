@@ -1012,13 +1012,13 @@ export interface SoundOptions {
    */
   volume?: number;
   /**
-   * Sound of a mouse click. The built-in sound has two parts: the button goes down, then
-   * up. A file or a prompt gives the full click. Default: true.
+   * Sound of a mouse click. The built-in sound, which the code makes, has two parts: the
+   * button goes down, then up. A file or a prompt gives the full click. Default: true.
    */
   click?: SoundSource;
   /**
-   * Sound of a key: each character that the script types, and each shortcut.
-   * Default: true.
+   * Sound of a key: each character that the script types, and each shortcut. The built-in
+   * sounds are recordings of a mechanical keyboard. Default: true.
    */
   key?: SoundSource;
 }
