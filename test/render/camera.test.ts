@@ -107,6 +107,28 @@ test('an interrupted transition keeps position and velocity continuous', () => {
   visibleInside(track);
 });
 
+test('a spring overshoots a zoom in, and has no room to overshoot past the full view', () => {
+  const times = frameTimes(4000, 60);
+  const track = computeCamera(
+    times,
+    [
+      zoom(300, { focus: { x: 600, y: 330, width: 80, height: 60 }, scale: 2 }),
+      zoom(1500, { focus: { x: 1240, y: 680, width: 30, height: 30 }, scale: 2 }),
+      zoom(2700, {}),
+    ],
+    null,
+    VP,
+    { ...OPTIONS, easing: 'spring' },
+  );
+  visibleInside(track);
+  const peak = Math.max(...track.scale.slice(0, at(times, 1500)));
+  assert.ok(peak > 2.05, `zoom in peak ${peak}`);
+  assert.ok(Math.max(...track.settled) <= 2 + 1e-9, 'settled scale overshoots');
+  assert.ok(Math.abs(track.scale[at(times, 1250)] - 2) < 1e-6);
+  assert.ok(Math.abs(track.cx[at(times, 2450)] - (1280 - 320)) < 1e-6);
+  assert.equal(track.scale[times.length - 1], 1);
+});
+
 /**
  * Cursor track from keyframes [time, x, y], eased between them.
  */

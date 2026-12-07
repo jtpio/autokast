@@ -12,6 +12,29 @@ function smooth(t: number): number {
   return t4 * (70 - 224 * t + 280 * t2 - 160 * t2 * t + 35 * t4);
 }
 
+/**
+ * A damped spring released at rest toward 1, settled within the move: a Hermite term
+ * removes what is left of its distance and velocity at t = 1. `zeta` < 1 overshoots.
+ */
+function spring(zeta: number, omega: number): EasingFunction {
+  let x: EasingFunction;
+  let v: EasingFunction;
+  if (zeta < 1) {
+    const a = zeta * omega;
+    const wd = omega * Math.sqrt(1 - zeta * zeta);
+    x = (t) => 1 - Math.exp(-a * t) * (Math.cos(wd * t) + (a / wd) * Math.sin(wd * t));
+    v = (t) => ((omega * omega) / wd) * Math.exp(-a * t) * Math.sin(wd * t);
+  } else {
+    x = (t) => 1 - (1 + omega * t) * Math.exp(-omega * t);
+    v = (t) => omega * omega * t * Math.exp(-omega * t);
+  }
+  const rest = 1 - x(1);
+  const speed = v(1);
+  return (t) => x(t) + rest * t * t * (3 - 2 * t) - speed * t * t * (t - 1);
+}
+
+const SPRING_DAMPING = 0.65;
+
 const EASINGS: Record<EasingName, EasingFunction> = {
   linear: (t) => t,
   easeInOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2),
@@ -21,7 +44,20 @@ const EASINGS: Record<EasingName, EasingFunction> = {
   easeOutQuart: (t) => 1 - (1 - t) ** 4,
   easeOutExpo: (t) => (t >= 1 ? 1 : (1 - 2 ** (-10 * t)) / (1 - 2 ** -10)),
   smooth,
+  /**
+   * About 7% past the target at mid-move, then back. One full period in the move puts
+   * the end on a turning point, so it stops with no velocity.
+   */
+  spring: spring(SPRING_DAMPING, (2 * Math.PI) / Math.sqrt(1 - SPRING_DAMPING ** 2)),
+  snappy: spring(1, 8),
+  gentle: (t) => (1 - Math.cos(Math.PI * t)) / 2,
 };
+
+/**
+ * Curves that go past the target before they settle, each with the curve without
+ * overshoot that the camera blends in where the view has no room to overshoot.
+ */
+export const OVERSHOOT: Partial<Record<EasingName, EasingName>> = { spring: 'snappy' };
 
 export const EASING_NAMES = Object.keys(EASINGS) as EasingName[];
 

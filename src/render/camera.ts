@@ -1,5 +1,5 @@
 import type { FollowMode, MouseButtonEvent, KeyEvent, Size, ZoomEvent } from '../types.ts';
-import { clamp, easing, type EasingFunction } from './easing.ts';
+import { clamp, easing, OVERSHOOT, type EasingFunction } from './easing.ts';
 import { springStep } from './spring.ts';
 import type { ResolvedAutoZoom } from './defaults.ts';
 import type { TimedEvent } from './timeline.ts';
@@ -18,6 +18,11 @@ export interface CameraTrack {
   scale: Float64Array;
   cx: Float64Array;
   cy: Float64Array;
+  /**
+   * The scale without the overshoot of a move past its target: a short peak in motion
+   * that the sharpness check ignores.
+   */
+  settled: Float64Array;
 }
 
 export interface CameraOptions {
@@ -190,6 +195,46 @@ function evaluate(tr: Trajectory, t: number): CameraState {
   return interpolateCamera(evaluate(tr.from, t), tr.to, e);
 }
 
+/**
+ * The easing of a transition. An overshooting curve keeps only the share of its overshoot
+ * that leaves the view at scale 1 or more and unchanged by `constrain`: past the target the
+ * edges move monotonically, so the peak decides. With no room, as in a zoom out to the full
+ * view, the move is the fallback curve without overshoot.
+ */
+function transitionEasing(
+  name: ZoomEvent['easing'],
+  from: Trajectory,
+  to: CameraState,
+  end: number,
+  constrain: Constrain,
+): EasingFunction {
+  const ease = easing(name);
+  const fallback = name && OVERSHOOT[name] && easing(OVERSHOOT[name]);
+  if (!fallback) return ease;
+  // Upper bound of the peak: the sampling error of a smooth curve at this step is ~1e-7.
+  let peak = 1;
+  for (let i = 1; i < 2000; i++) peak = Math.max(peak, ease(i / 2000));
+  peak += 1e-6;
+  const a = evaluate(from, end);
+  const fits = (v: number) => {
+    const state = interpolateCamera(a, to, v);
+    const kept = constrain(state, end);
+    return (
+      state.scale >= 1 && Math.abs(kept.cx - state.cx) < 1e-6 && Math.abs(kept.cy - state.cy) < 1e-6
+    );
+  };
+  if (fits(peak)) return ease;
+  let lo = 1;
+  let hi = peak;
+  for (let i = 0; i < 30; i++) {
+    const v = (lo + hi) / 2;
+    if (fits(v)) lo = v;
+    else hi = v;
+  }
+  const k = (lo - 1) / (peak - 1);
+  return (u) => fallback(u) + (ease(u) - fallback(u)) * k;
+}
+
 export interface CursorInput {
   x: ArrayLike<number>;
   y: ArrayLike<number>;
@@ -315,6 +360,7 @@ export function computeCamera(
     scale: new Float64Array(n),
     cx: new Float64Array(n),
     cy: new Float64Array(n),
+    settled: new Float64Array(n),
   };
   const constrain: Constrain = options.constrain ?? ((state) => clampCamera(state, viewport));
   const speed = options.followSpeed ?? 1;
@@ -394,7 +440,7 @@ export function computeCamera(
         to: tr.land,
         t0: tr.t0,
         duration: tr.end - tr.t0,
-        ease: easing(tr.event.easing ?? options.easing),
+        ease: transitionEasing(tr.event.easing ?? options.easing, from, tr.land, tr.end, constrain),
       };
     }
     const dt = Math.max(1e-6, t - prevT) / 1000;
@@ -436,6 +482,11 @@ export function computeCamera(
     track.scale[i] = state.scale;
     track.cx[i] = state.cx;
     track.cy[i] = state.cy;
+    track.settled[i] = state.scale;
+    if (traj && t < traj.t0 + traj.duration) {
+      const a = evaluate(traj.from, t).scale;
+      track.settled[i] = clamp(state.scale, Math.min(a, traj.to.scale), Math.max(a, traj.to.scale));
+    }
     prevT = t;
   }
   return track;
