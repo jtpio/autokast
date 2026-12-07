@@ -4,9 +4,12 @@ import type {
   EasingName,
   EncodeOptions,
   FollowMode,
+  MusicOptions,
   RenderOptions,
   Session,
   Size,
+  SoundOptions,
+  SoundSource,
 } from '../types.ts';
 import { RENDER_PRESETS } from './presets.ts';
 
@@ -79,6 +82,19 @@ export interface ResolvedOptions {
     highlight: string;
   };
   voice: { enabled: boolean; voiceId: string; model: string; speed: number; file?: string };
+  music: {
+    enabled: boolean;
+    file?: string;
+    prompt?: string;
+    volume: number;
+    duck: number;
+    fadeIn: number;
+    fadeOut: number;
+    loop: boolean;
+    start: number;
+    model?: string;
+  };
+  sounds: { enabled: boolean; volume: number; click: SoundSource; key: SoundSource };
   spotlight: { enabled: boolean };
   keystrokes: {
     show: 'none' | 'shortcuts';
@@ -163,6 +179,24 @@ export const DEFAULTS = {
     speed: 1,
     file: undefined as string | undefined,
   },
+  music: {
+    enabled: undefined as boolean | undefined,
+    file: undefined as string | undefined,
+    prompt: undefined as string | undefined,
+    volume: 0.5,
+    duck: 0.25,
+    fadeIn: 500,
+    fadeOut: 1500,
+    loop: true,
+    start: 0,
+    model: undefined as string | undefined,
+  },
+  sounds: {
+    enabled: undefined as boolean | undefined,
+    volume: 0.5,
+    click: undefined as SoundSource | undefined,
+    key: undefined as SoundSource | undefined,
+  },
   spotlight: { enabled: true },
   keystrokes: {
     show: 'none',
@@ -228,6 +262,39 @@ export function normalizeBackground(
   return { type: 'solid', color: value };
 }
 
+const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|aiff?|wma)$/i;
+
+/**
+ * Turns a music string (audio file or description of the music) into music options. The
+ * empty value removes the other source of a level below.
+ */
+export function musicOptions(value: MusicOptions | string | undefined): MusicOptions {
+  if (typeof value !== 'string') return value ?? {};
+  return AUDIO_FILE.test(value) ? { file: value, prompt: '' } : { prompt: value, file: '' };
+}
+
+/**
+ * Turns the short form of the sounds option into sound options.
+ */
+export function soundOptions(value: SoundOptions | boolean | undefined): SoundOptions {
+  return typeof value === 'boolean' ? { enabled: value } : (value ?? {});
+}
+
+/**
+ * Returns one level of render options with `music` and `sounds` as objects, so that a
+ * level can change one option of a level below.
+ */
+function expandAudio(options: RenderOptions | undefined): RenderOptions | undefined {
+  if (options?.music === undefined && options?.sounds === undefined) return options;
+  return {
+    ...options,
+    ...(options.music === undefined ? {} : { music: musicOptions(options.music) }),
+    ...(options.sounds === undefined ? {} : { sounds: soundOptions(options.sounds) }),
+  };
+}
+
+const share = (value: number) => Math.min(1, Math.max(0, value));
+
 /**
  * The size with its long side vertical.
  */
@@ -262,8 +329,8 @@ export function resolveOptions(
 ): ResolvedOptions {
   const merged = deepMerge(
     DEFAULTS,
-    applyPreset(session.render),
-    applyPreset(options),
+    applyPreset(expandAudio(session.render)),
+    applyPreset(expandAudio(options)),
   ) as typeof DEFAULTS & RenderOptions;
   const output = path.resolve(merged.output ?? `${session.name || 'autokast'}.mp4`);
   const ext = path.extname(output).toLowerCase();
@@ -284,6 +351,8 @@ export function resolveOptions(
   const end = Math.min(outputDuration, merged.range?.end ?? outputDuration);
   // A voice file turns the voice on, unless an option sets `voice.enabled`.
   const voiceEnabled = options?.voice?.enabled ?? session.render?.voice?.enabled;
+  const { music, sounds } = merged;
+  const source = music.file ? { file: music.file } : music.prompt ? { prompt: music.prompt } : {};
   return {
     output,
     format,
@@ -308,6 +377,23 @@ export function resolveOptions(
       fontSize: captions.fontSize ?? CAPTION_FONT_SIZE[captions.style],
     },
     voice: { ...merged.voice, enabled: voiceEnabled ?? Boolean(merged.voice.file) },
+    music: {
+      ...source,
+      enabled: music.enabled ?? Boolean(music.file || music.prompt),
+      volume: share(music.volume),
+      duck: share(music.duck),
+      fadeIn: Math.max(0, music.fadeIn),
+      fadeOut: Math.max(0, music.fadeOut),
+      loop: music.loop,
+      start: Math.max(0, music.start),
+      model: music.model,
+    },
+    sounds: {
+      enabled: sounds.enabled ?? (sounds.click !== undefined || sounds.key !== undefined),
+      volume: share(sounds.volume),
+      click: sounds.click ?? true,
+      key: sounds.key ?? true,
+    },
     spotlight: merged.spotlight,
     keystrokes: merged.keystrokes as ResolvedOptions['keystrokes'],
     encode,

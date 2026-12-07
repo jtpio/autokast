@@ -172,6 +172,8 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
   show as animated subtitles.
 - **Voice.** `--voice` adds a voice that says the captions, in sync with the subtitles.
   `--voice-file` uses a recording of your own voice, and the video follows its pace.
+- **Music and sounds.** `--music` puts a track behind the video, from your own file or from a
+  description. `--sounds` adds a sound to each click and each key.
 - **Frame-perfect capture.** `--set capture.mode=frame-perfect` controls the page clock, so
   page motion is exact at 60 fps on any machine. Use it for the final recording.
 - **Made for agents.** `autokast inspect` prints the timeline and writes a contact sheet, so an
@@ -216,6 +218,8 @@ and `render`.
 | `--padding <n>`     | Space around the window: a fraction of the short side when below 1, pixels otherwise      |
 | `--voice`           | A voice says the captions (needs `ELEVENLABS_API_KEY`)                                    |
 | `--voice-file <f>`  | Your voice says the captions, from an audio file: see [Your own voice](#your-own-voice)   |
+| `--music <m>`       | Music behind the video, from an audio file or a description: see [Music](#music)          |
+| `--sounds`          | A sound for each click and each key: see [Sounds](#sounds)                                |
 | `--range <a:b>`     | Renders only this part of the video, in seconds. One side can be empty: `5:` or `:10`     |
 | `--preview`         | Fast render: half the size, 30 fps, `draft` quality                                       |
 | `--set <key=value>` | Sets one option by its path. You can repeat it                                            |
@@ -379,6 +383,74 @@ the same voice file and the same captions makes no request. A caption inside `ca
 
 The render prints a warning for a line that the audio does not say, and for a recording that
 does not have the pace of the voice. After a change of a caption, do the three steps again.
+
+## Music and sounds
+
+`--music` puts music behind the video, and `--sounds` adds a sound to each click and each
+key. The two are off by default, and each one works without the other. They are render
+options: a new render of a session can add or change them.
+
+```sh
+autokast render .autokast/new-task --music calm.mp3 --sounds -o new-task.mp4
+```
+
+### Music
+
+The music comes from one of two sources:
+
+- **Your own file.** `--music calm.mp3` uses an audio file: MP3, WAV, M4A, OGG, FLAC or
+  another format that ffmpeg reads. Make sure that the licence of the track lets you use it.
+- **A description.** `--music "calm electronic music for a product demo"` asks the
+  [ElevenLabs](https://elevenlabs.io) music API for an instrumental track with the length of
+  the video. The API needs a key in the `ELEVENLABS_API_KEY` environment variable and a paid
+  plan. The track is made one time and kept in the session directory
+  (`.autokast/<name>/music`).
+
+A value with the extension of an audio file is a file, and any other value is a description.
+In a script, set `render: { music: 'calm.mp3' }`, or an object with more options:
+
+```ts
+render: { music: { file: 'calm.mp3', volume: 0.3, start: 12000 } }
+```
+
+autokast has no music of its own: use a track that you have the rights to. A track in the
+public domain (CC0) needs no credit. A track with a CC BY licence needs a credit to its
+author where you publish the video.
+
+The render first gives each track the same loudness, so a `music.volume` sounds the same with
+each track. The music fades in at the start of the video and fades out at the end. While the
+voice speaks, the music goes down to the share `music.duck` of its volume, and it comes back
+after the voice. A track that is shorter than the video starts again.
+
+### Sounds
+
+`--sounds` uses built-in sounds, which are in the package and need no network. A click has a
+sound when the mouse button goes down and a softer sound when it goes up. Each character that
+the script types has a key sound, and each shortcut too: the key sounds are recordings of a
+mechanical keyboard ([credits](assets/sounds/README.md)). The sounds are a little different
+from one to the next. In a script, set `render: { sounds: true }`.
+
+`sounds.click` and `sounds.key` replace a built-in sound with a file, with a list of files
+that the render uses in turn, or with a description for the ElevenLabs sound effects API:
+
+```ts
+render: {
+  sounds: {
+    click: 'sounds/click.wav',
+    key: ['sounds/key-1.wav', 'sounds/key-2.wav', 'sounds/key-3.wav'],
+  },
+}
+```
+
+```ts
+render: { sounds: { click: { prompt: 'one soft mouse click' }, key: false } }
+```
+
+A sound from a description needs the `ELEVENLABS_API_KEY` variable. It is made one time and
+kept in the session directory (`.autokast/<name>/sounds`). The render removes the silence
+before and after each sound. A click from a file or a description is one full sound, and
+`false` removes the sound of the clicks or of the keys. Where a fast part of the video has
+keys very near each other, some of them have no sound. A GIF has no sound.
 
 ## Options
 
@@ -573,6 +645,28 @@ then over the page.
 | `voice.model`   | `eleven_multilingual_v2` | Id of the ElevenLabs model.                                                                |
 | `voice.speed`   | `1`                      | Speed of the speech. 1 is the speed of the voice.                                          |
 
+#### Music and sounds
+
+`music` can also be a string: an audio file or a description. `sounds` can also be `true` or
+`false`.
+
+| Option           | Default | Meaning                                                                                |
+| ---------------- | ------- | -------------------------------------------------------------------------------------- |
+| `music.enabled`  | `false` | `false` removes the music. `music.file` and `music.prompt` turn the music on.          |
+| `music.file`     | none    | An audio file with the music: see [Music](#music).                                     |
+| `music.prompt`   | none    | A description of the music for the ElevenLabs API. `music.file` replaces it.           |
+| `music.volume`   | `0.5`   | Level of the music, 0 to 1. 1 is the level of the voice.                               |
+| `music.duck`     | `0.25`  | Share of the volume that the music keeps while the voice speaks. 1 changes nothing.    |
+| `music.fadeIn`   | `500`   | Time of the fade at the start of the video, in milliseconds.                           |
+| `music.fadeOut`  | `1500`  | Time of the fade at the end of the video, in milliseconds.                             |
+| `music.loop`     | `true`  | Starts the music again when the track is shorter than the video.                       |
+| `music.start`    | `0`     | Time in the track where the music starts, in milliseconds.                             |
+| `music.model`    | none    | Id of the ElevenLabs music model. The default is the default model of the API.         |
+| `sounds.enabled` | `false` | `true` adds the sounds: see [Sounds](#sounds). `sounds.click` and `sounds.key` do too. |
+| `sounds.volume`  | `0.5`   | Level of the sounds, 0 to 1.                                                           |
+| `sounds.click`   | `true`  | Sound of a click: `true` (built-in), `false`, a file, a list of files or `{ prompt }`. |
+| `sounds.key`     | `true`  | Sound of a key: the same values as `sounds.click`.                                     |
+
 #### Encoding
 
 | Option               | Default        | Meaning                                                                                                             |
@@ -632,10 +726,10 @@ The last argument of a call is an object of options, for example
 
 ### Environment variables
 
-| Variable             | Use                                                         |
-| -------------------- | ----------------------------------------------------------- |
-| `ELEVENLABS_API_KEY` | Key of the ElevenLabs API, for the voice.                   |
-| `AUTOKAST_FFMPEG`    | Path of the `ffmpeg` program, when it is not on the `PATH`. |
+| Variable             | Use                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `ELEVENLABS_API_KEY` | Key of the ElevenLabs API, for the voice, and for music and sounds from a description. |
+| `AUTOKAST_FFMPEG`    | Path of the `ffmpeg` program, when it is not on the `PATH`.                            |
 
 The types of all options are in [`src/types.ts`](src/types.ts). The skill in
 [`skills/autokast`](skills/autokast/SKILL.md) has the full workflow and the direction rules.

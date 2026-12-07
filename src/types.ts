@@ -949,6 +949,83 @@ export interface VoiceOptions {
   speed?: number;
 }
 
+export interface MusicOptions {
+  /**
+   * `false` removes the music. Default: true with `file` or `prompt`.
+   */
+  enabled?: boolean;
+  /**
+   * An audio file with the music: a format that ffmpeg reads, such as MP3, WAV, M4A, OGG
+   * or FLAC. Make sure that its licence lets you use it. The path is relative to the
+   * working directory. Default: none.
+   */
+  file?: string;
+  /**
+   * A description of the music, which the ElevenLabs API then makes: an instrumental
+   * track with the length of the video. The key of the API comes from the
+   * `ELEVENLABS_API_KEY` environment variable, and the API needs a paid plan. The track is
+   * made once and kept in the session directory. `file` replaces it. Default: none.
+   */
+  prompt?: string;
+  /**
+   * Level of the music, 0 to 1. The render first gives each track the same loudness, so a
+   * value sounds the same with each track. 1 is the level of the voice. Default: 0.5.
+   */
+  volume?: number;
+  /**
+   * Share of the volume that the music keeps while the voice speaks, 0 to 1. 1 does not
+   * change the music. Default: 0.25.
+   */
+  duck?: number;
+  /**
+   * Time of the fade at the start and at the end of the video, in milliseconds.
+   * Defaults: 500 and 1500.
+   */
+  fadeIn?: number;
+  fadeOut?: number;
+  /**
+   * Starts the music again when the track is shorter than the video. Default: true.
+   */
+  loop?: boolean;
+  /**
+   * Time in the track where the music starts, in milliseconds. Default: 0.
+   */
+  start?: number;
+  /**
+   * Id of the ElevenLabs music model, for `prompt`. Default: the default model of the API.
+   */
+  model?: string;
+}
+
+/**
+ * Where a sound comes from. `true` is the built-in sound and `false` is no sound. A string
+ * is an audio file, and a list has files that the render uses in turn. An object with a
+ * `prompt` is a description of the sound, which the ElevenLabs API then makes.
+ */
+export type SoundSource = boolean | string | string[] | { prompt: string };
+
+export interface SoundOptions {
+  /**
+   * `true` adds a sound to each click and each key of the script. Default: false, or true
+   * with `click` or `key`.
+   */
+  enabled?: boolean;
+  /**
+   * Level of the sounds, 0 to 1. Default: 0.5.
+   */
+  volume?: number;
+  /**
+   * Sound of a mouse click. The built-in sound, which the code makes, has two parts: the
+   * button goes down, then up. A file or a prompt gives the full click. Default: true.
+   */
+  click?: SoundSource;
+  /**
+   * Sound of a key: each character that the script types, and each shortcut. The built-in
+   * sounds are recordings of a mechanical keyboard. Default: true.
+   */
+  key?: SoundSource;
+}
+
 export interface SpotlightRenderOptions {
   /**
    * `false` ignores the spotlights of the script. Default: true.
@@ -1005,6 +1082,15 @@ export interface RenderOptions {
   keystrokes?: KeystrokeOptions;
   captions?: CaptionRenderOptions;
   voice?: VoiceOptions;
+  /**
+   * Music behind the video. A string is an audio file when it has the extension of one,
+   * and else a description of the music for the ElevenLabs API.
+   */
+  music?: MusicOptions | string;
+  /**
+   * Sounds of the clicks and the keys. `true` uses the built-in sounds.
+   */
+  sounds?: SoundOptions | boolean;
   spotlight?: SpotlightRenderOptions;
   encode?: EncodeOptions;
   /**

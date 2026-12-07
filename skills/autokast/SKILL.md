@@ -304,6 +304,28 @@ audio file, and the video follows the pace of that speech.
 5. Make the final recording with the same flag and `--set capture.mode=frame-perfect`. After
    a change of a caption, do steps 1 to 3 again, with a new audio file.
 
+**Music and sounds**
+
+Use them only when asked for music, for sounds or for sound effects.
+
+- Music: render with `--music <file>`, with a track that the user gives. Do not use a track
+  from the web unless the user agrees: its licence must permit the use. Tell the user the
+  title, the author and the licence of a track that you select.
+- For music that does not exist yet, give a description in the place of a file:
+  `--music "calm electronic music for a product demo"`. ElevenLabs then makes an instrumental
+  track with the length of the video. This needs the `ELEVENLABS_API_KEY` variable and a paid
+  ElevenLabs plan. The track stays in the session directory.
+- Sounds: render with `--sounds`. Each click and each key then has a built-in sound, which
+  needs no file and no key. For other sounds, set `sounds.click` and `sounds.key`: see the
+  README.
+- The music goes down while a voice speaks. `music.volume` is the level of the music: the
+  default is 0.5, and 0.3 is music far in the background.
+- You cannot hear the result. Check that the video has an audio stream
+  (`ffprobe -v error -show_streams video.mp4`), tell the user which track and levels you used,
+  and ask them to listen.
+- Music and sounds are render options: `autokast render` adds or changes them, and a new
+  recording is not necessary. A GIF has no sound.
+
 **State**
 
 - A recording must start from the same state every time. Reset the app in `setup` (URL

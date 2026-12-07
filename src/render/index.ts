@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadSession } from '../session.ts';
 import type { RenderOptions, RenderResult, Session } from '../types.ts';
+import { sceneAudio } from './audio.ts';
 import { BACKGROUND_PRESETS, createBackground } from './background.ts';
 import { Compositor, restImageSize } from './compositor.ts';
 import { resolveOptions } from './defaults.ts';
@@ -21,7 +22,7 @@ import { sharpnessWarning } from './sharpness.ts';
 import { FrameSource, RestFrames, upcomingFrames } from './source.ts';
 import { frameIndexAt, sessionTimeMap } from './timeline.ts';
 import { loadNarration, narrationLines } from './narration.ts';
-import { loadSpeech, VOICE_DIR, voiceTrack } from './voice.ts';
+import { loadSpeech, VOICE_DIR } from './voice.ts';
 
 export { BACKGROUND_PRESETS, RENDER_PRESETS };
 
@@ -69,6 +70,13 @@ async function buildVoicedScene(
   const texts = session.events.flatMap((event) => (event.type === 'caption' ? [event.text] : []));
   const speech = await loadSpeech(dir, texts, voice);
   return buildScene(session, options, extraTime, speech);
+}
+
+/**
+ * The items as words: "a", "a and b" or "a, b and c".
+ */
+function listOf(items: string[]): string {
+  return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0];
 }
 
 /**
@@ -151,44 +159,57 @@ export async function render(sessionDir: string, options?: RenderOptions): Promi
   const total = last - first;
 
   const warnings = [sharpnessWarning(scene, first, last), ...scene.voiceWarnings];
-  if (format === 'gif' && opts.voice.enabled) {
-    warnings.push('A GIF has no sound: the voice is not in this file.');
+  if (format === 'gif') {
+    const silent = [
+      ...(opts.voice.enabled ? ['the voice'] : []),
+      ...(opts.music.enabled ? ['the music'] : []),
+      ...(opts.sounds.enabled ? ['the sounds'] : []),
+    ];
+    if (silent.length) {
+      const verb = silent.length > 1 ? 'are' : 'is';
+      warnings.push(`A GIF has no sound: ${listOf(silent)} ${verb} not in this file.`);
+    }
   }
-  const audio =
-    total > 0
-      ? voiceTrack(scene.voice, times[first], times[first] + (total * 1000) / opts.fps)
-      : null;
-  const { compositor, source, rest } = await setup(sessionDir, scene, first, last);
-  const temp = format === 'gif' ? await mkdtemp(path.join(os.tmpdir(), 'autokast-')) : null;
-  const target = temp ? path.join(temp, 'frames.mkv') : opts.output;
-  const encoder = new FfmpegProcess(
-    binary,
-    encoderArgs(
-      temp ? 'mkv' : format === 'webm' ? 'webm' : 'mp4',
-      opts.size,
-      opts.fps,
-      opts.encode,
-      target,
-      audio,
-    ),
-  );
+  const gif = format === 'gif';
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'autokast-'));
+  const target = gif ? path.join(temp, 'frames.mkv') : opts.output;
+  let encoder: FfmpegProcess | undefined;
+  let rest: RestFrames | undefined;
   try {
+    const from = times[first];
+    const audio =
+      total > 0 && !gif
+        ? await sceneAudio(sessionDir, scene, from, from + (total * 1000) / opts.fps, temp)
+        : null;
+    const stage = await setup(sessionDir, scene, first, last);
+    rest = stage.rest;
+    encoder = new FfmpegProcess(
+      binary,
+      encoderArgs(
+        gif ? 'mkv' : format === 'webm' ? 'webm' : 'mp4',
+        opts.size,
+        opts.fps,
+        opts.encode,
+        target,
+        audio,
+      ),
+    );
     for (let i = first; i < last; i++) {
-      await drawFrame(scene, compositor, source, rest, i);
-      await encoder.write(compositor.canvas.data());
+      await drawFrame(scene, stage.compositor, stage.source, rest, i);
+      await encoder.write(stage.compositor.canvas.data());
       opts.onProgress?.(i - first + 1, total);
     }
     await encoder.finish();
-    if (temp) {
-      const gif = gifSettings(opts.size, opts.fps);
-      await runFfmpeg(binary, gifArgs(target, opts.output, gif.fps, gif.width));
+    if (gif) {
+      const settings = gifSettings(opts.size, opts.fps);
+      await runFfmpeg(binary, gifArgs(target, opts.output, settings.fps, settings.width));
     }
   } catch (error) {
-    encoder.kill();
+    encoder?.kill();
     throw error;
   } finally {
-    rest.close();
-    if (temp) await rm(temp, { recursive: true, force: true });
+    rest?.close();
+    await rm(temp, { recursive: true, force: true });
   }
 
   let size = opts.size;
