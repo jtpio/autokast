@@ -315,14 +315,20 @@ Use them only when asked for music, for sounds or for sound effects.
   `--music "calm electronic music for a product demo"`. ElevenLabs then makes an instrumental
   track with the length of the video. This needs the `ELEVENLABS_API_KEY` variable and a paid
   ElevenLabs plan. The track stays in the session directory.
-- Sounds: render with `--sounds`. Each click and each key then has a built-in sound, which
-  needs no file and no key. For other sounds, set `sounds.click` and `sounds.key`: see the
-  README.
+- Sounds: render with `--sounds`. Each click then has the sound of a mouse, and each key
+  the sound of a mechanical keyboard. They are recordings in the package: they need no file
+  and no key. The defaults are good for most videos.
+- For other sounds, give the name of a recording, e.g.
+  `--set sounds.click=rival-3 --set sounds.key=halo-soft`. Mice: `mx-master-3` (default),
+  `rival-3`, `ergo-mx`, `asus-mouse`. Keyboards: `hi75-soft` (default), `hi75-medium`,
+  `hi75-hard`, `halo-soft`, `halo-hard`, `uhk-soft`, `uhk-medium`, `asus-kbd-soft`,
+  `asus-kbd-hard`: `-soft` is a gentle press and `-hard` a strong one. The README lists all
+  the recordings, and how to use a file or a description in place of a recording.
 - The music goes down while a voice speaks. `music.volume` is the level of the music: the
   default is 0.5, and 0.3 is music far in the background.
 - You cannot hear the result. Check that the video has an audio stream
-  (`ffprobe -v error -show_streams video.mp4`), tell the user which track and levels you used,
-  and ask them to listen.
+  (`ffprobe -v error -show_streams video.mp4`), tell the user which track, sounds and levels
+  you used, and ask them to listen.
 - Music and sounds are render options: `autokast render` adds or changes them, and a new
   recording is not necessary. A GIF has no sound.
 

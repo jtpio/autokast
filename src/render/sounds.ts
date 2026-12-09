@@ -1,8 +1,9 @@
+import { SOUND_NAMES, SPRITE_DATA, type SoundName } from 'button-sounds';
 import { createHash } from 'node:crypto';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { SoundSource } from '../types.ts';
+import type { KeyEvent, SoundSource } from '../types.ts';
 import type { ResolvedOptions } from './defaults.ts';
 import { requestAudio } from './elevenlabs.ts';
 import { readFfmpeg } from './encoder.ts';
@@ -20,15 +21,36 @@ export const SOUNDS_DIR = 'sounds';
 export const SAMPLE_RATE = 48000;
 
 /**
+ * The Button Sounds recordings of `sounds: true`: a mouse and a mechanical keyboard.
+ */
+export const DEFAULT_SOUNDS = { click: 'mx-master-3', key: 'hi75-soft' } satisfies Record<
+  string,
+  SoundName
+>;
+
+/**
  * Level of each kind of sound, as a share of the volume. A key is softer than a click.
  */
-const LEVEL = { press: 1, release: 0.5, key: 0.6 };
+const LEVEL = { click: 1, key: 0.8, space: 0.8 };
+
+/**
+ * Loudness of each sound before its level, in LUFS: the mean of its takes, each one over
+ * 400 ms. Most recordings are short clicks that reach a peak of 1 below it; a louder sound
+ * goes down to it.
+ */
+const LOUDNESS = -28;
 
 /**
  * A key less than this time after the key before it has no sound, in milliseconds: the
  * keys of a fast part of the video would else make one noise.
  */
 const KEY_GAP = 70;
+
+/**
+ * Longest time from the press of a key to its release, in milliseconds. The recording
+ * types each key in one step, so the render gives the time.
+ */
+const KEY_HOLD = 70;
 
 /**
  * Longest sound that a file or the ElevenLabs API gives, in seconds.
@@ -42,53 +64,75 @@ const MAX_SOUND = 3;
 const GENERATED_SOUND = 0.5;
 
 /**
- * Number of built-in sounds of each kind. The sounds of one kind are a little different,
- * so that a run of clicks or keys does not sound like a machine.
+ * What makes a sound: the mouse button, a key, or the space bar.
  */
-const CLICK_VARIANTS = 5;
-const KEY_VARIANTS = 12;
+export type SoundKind = 'click' | 'key' | 'space';
 
 /**
- * Directory of the built-in key sounds in the package: recordings of key presses on a
- * mechanical keyboard. This path is the same from the source and from the build.
- */
-const KEY_SOUNDS = fileURLToPath(new URL('../../assets/sounds/', import.meta.url));
-
-/**
- * One sound in the video, at the output time `at`: the mouse button goes down (`press`)
- * or up (`release`), or a key.
+ * One sound in the video, at the output time `at`: the button or the key goes down
+ * (`press`) or comes up (`release`).
  */
 export interface SoundCue {
-  kind: 'press' | 'release' | 'key';
+  kind: SoundKind;
+  part: 'press' | 'release';
   at: number;
 }
 
 /**
- * The sounds of each kind: mono samples at SAMPLE_RATE, with a peak of 1. A kind with no
- * sound has an empty list.
+ * The takes of a sound, as mono samples at SAMPLE_RATE. A Button Sounds recording has
+ * takes of the press and of the release; a file or a description gives only presses.
  */
-export type SoundBank = Record<SoundCue['kind'], Float32Array[]>;
+export interface Sound {
+  press: Float32Array[];
+  release: Float32Array[];
+}
+
+export type SoundBank = Record<SoundKind, Sound>;
 
 /**
- * Finds the sounds of a video from its events in output time order. The built-in click
- * has a sound when the button goes up too; a click from a file or a description is one
- * full sound.
+ * True for the name of a Button Sounds recording, such as `mx-master-3`.
+ */
+export function isSoundName(source: unknown): source is SoundName {
+  return typeof source === 'string' && (SOUND_NAMES as string[]).includes(source);
+}
+
+/**
+ * The space bar of the keyboard of a Button Sounds recording, such as `hi75-space` for
+ * `hi75-soft`, or null.
+ */
+export function spaceBar(source: SoundSource): SoundName | null {
+  if (!isSoundName(source)) return null;
+  const name = source.replace(/-[a-z]+$/, '-space');
+  return name !== source && isSoundName(name) ? name : null;
+}
+
+/**
+ * Finds the sounds of a video from its events in output time order. Only a Button Sounds
+ * recording has a release; a click from a file or a description is one full sound.
  */
 export function planSounds(events: TimedEvent[], sounds: ResolvedOptions['sounds']): SoundCue[] {
   if (!sounds.enabled) return [];
   const cues: SoundCue[] = [];
-  let lastKey = -Infinity;
+  const keys: SoundCue[] = [];
   for (const event of events) {
     if (event.type === 'mouseDown' && sounds.click !== false) {
-      cues.push({ kind: 'press', at: event.out });
-    } else if (event.type === 'mouseUp' && sounds.click === true) {
-      cues.push({ kind: 'release', at: event.out });
-    } else if (event.type === 'key' && sounds.key !== false && event.out - lastKey >= KEY_GAP) {
-      cues.push({ kind: 'key', at: event.out });
-      lastKey = event.out;
+      cues.push({ kind: 'click', part: 'press', at: event.out });
+    } else if (event.type === 'mouseUp' && isSoundName(sounds.click)) {
+      cues.push({ kind: 'click', part: 'release', at: event.out });
+    } else if (event.type === 'key' && sounds.key !== false) {
+      if (event.out - (keys.at(-1)?.at ?? -Infinity) < KEY_GAP) continue;
+      const { key } = event as TimedEvent<KeyEvent>;
+      const kind = key === ' ' || key === 'Space' ? 'space' : 'key';
+      keys.push({ kind, part: 'press', at: event.out });
     }
   }
-  return cues;
+  const releases = isSoundName(sounds.key)
+    ? keys.map((cue, i): SoundCue => {
+        const hold = Math.min(KEY_HOLD, ((keys[i + 1]?.at ?? Infinity) - cue.at) / 2);
+        return { ...cue, part: 'release', at: cue.at + hold };
+      })
+    : [];
+  return [...cues, ...keys, ...releases].sort((a, b) => a.at - b.at);
 }
 
 /**
@@ -104,107 +148,14 @@ function random(seed: number): () => number {
   };
 }
 
-/**
- * The shape of a built-in click sound: a hit on a small hard part. A burst of noise is the
- * contact, and tones that fade fast are the part that rings. Times are milliseconds.
- */
-interface Strike {
-  length: number;
-  /**
-   * Frequency in hertz, level and decay time of each tone.
-   */
-  tones: [hz: number, level: number, decay: number][];
-  /**
-   * The noise keeps the frequencies from `low` to `high`, in hertz.
-   */
-  noise: { level: number; decay: number; low: number; high: number };
-}
-
-const PRESS: Strike = {
-  length: 45,
-  tones: [
-    [1250, 0.3, 5],
-    [3100, 0.55, 3.4],
-    [4700, 0.8, 2.6],
-    [6500, 1, 2.1],
-    [9400, 0.45, 1.4],
-  ],
-  noise: { level: 0.9, decay: 1.1, low: 2500, high: 12000 },
-};
-
-const RELEASE: Strike = {
-  length: 35,
-  tones: [
-    [1500, 0.2, 4],
-    [3700, 0.5, 2.7],
-    [5600, 0.8, 2.1],
-    [7700, 1, 1.7],
-    [11000, 0.4, 1.1],
-  ],
-  noise: { level: 0.7, decay: 0.9, low: 3500, high: 14000 },
-};
+const peakOf = (samples: Float32Array) =>
+  samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
 
 /**
- * Makes one built-in click sound. `rand` moves each tone a little, which gives the variants.
- */
-function strike(shape: Strike, rand: () => number): Float32Array {
-  const samples = new Float32Array(Math.round((shape.length * SAMPLE_RATE) / 1000));
-  const perMs = SAMPLE_RATE / 1000;
-  for (const [hz, level, decay] of shape.tones) {
-    const step = (2 * Math.PI * hz * (0.94 + 0.12 * rand())) / SAMPLE_RATE;
-    const gain = level * (0.75 + 0.5 * rand());
-    const fall = decay * (0.85 + 0.3 * rand()) * perMs;
-    const phase = 2 * Math.PI * rand();
-    for (let i = 0; i < samples.length; i++) {
-      samples[i] += gain * Math.exp(-i / fall) * Math.sin(phase + step * i);
-    }
-  }
-  const { level, decay, low, high } = shape.noise;
-  const smooth = 1 - Math.exp((-2 * Math.PI * high) / SAMPLE_RATE);
-  const keep = Math.exp((-2 * Math.PI * low) / SAMPLE_RATE);
-  let soft = 0;
-  let before = 0;
-  let sharp = 0;
-  for (let i = 0; i < samples.length; i++) {
-    soft += smooth * (rand() * 2 - 1 - soft);
-    sharp = keep * (sharp + soft - before);
-    before = soft;
-    samples[i] += level * Math.exp(-i / (decay * perMs)) * sharp * 2;
-  }
-  // A short rise at the start and a fall at the end: the sound starts and ends at zero.
-  const rise = Math.round(0.25 * perMs);
-  const end = Math.round(samples.length / 4);
-  for (let i = 0; i < rise; i++) samples[i] *= i / rise;
-  for (let i = 0; i < end; i++) samples[samples.length - 1 - i] *= i / end;
-  return normalize(samples);
-}
-
-/**
- * Gives the samples a peak of 1.
- */
-function normalize(samples: Float32Array): Float32Array {
-  const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-  return peak > 0 ? samples.map((value) => value / peak) : samples;
-}
-
-/**
- * The built-in sounds of a click, which the code makes: they need no file, and they are
- * the same each time.
- */
-export function clickSounds(): Pick<SoundBank, 'press' | 'release'> {
-  const variants = (shape: Strike, seed: number) => {
-    const rand = random(seed);
-    return Array.from({ length: CLICK_VARIANTS }, () => strike(shape, rand));
-  };
-  return { press: variants(PRESS, 11), release: variants(RELEASE, 23) };
-}
-
-/**
- * Removes the silence before and after a sound, and gives it a peak of 1. Returns null
- * for silence.
+ * Removes the silence before and after a sound. Returns null for silence.
  */
 export function trimSound(samples: Float32Array): Float32Array | null {
-  const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  const peak = peakOf(samples);
   if (peak < 1e-4) return null;
   const perMs = SAMPLE_RATE / 1000;
   const first = samples.findIndex((value) => Math.abs(value) > 0.05 * peak);
@@ -213,7 +164,48 @@ export function trimSound(samples: Float32Array): Float32Array | null {
   const sound = samples.slice(from, Math.min(samples.length, last + 10 * perMs));
   const fade = Math.min(sound.length, 5 * perMs);
   for (let i = 0; i < fade; i++) sound[sound.length - 1 - i] *= i / fade;
-  return normalize(sound);
+  return sound;
+}
+
+/**
+ * The two filters of the K-weighting of ITU-R BS.1770 at 48 kHz, which loudness meters
+ * use, as [b0, b1, b2, a1, a2].
+ */
+const K_WEIGHTING = [
+  [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585],
+  [1, -2, 1, -1.99004745483398, 0.99007225036621],
+];
+
+/**
+ * Mean square of a take after the K-weighting, over 400 ms or over the full take.
+ */
+function power(take: Float32Array): number {
+  let signal = take;
+  for (const [b0, b1, b2, a1, a2] of K_WEIGHTING) {
+    const out = new Float32Array(signal.length);
+    let [x1, x2, y1, y2] = [0, 0, 0, 0];
+    for (let i = 0; i < signal.length; i++) {
+      out[i] = b0 * signal[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      [x2, x1, y2, y1] = [x1, signal[i], y1, out[i]];
+    }
+    signal = out;
+  }
+  const sum = signal.reduce((total, value) => total + value * value, 0);
+  return sum / Math.max(signal.length, 0.4 * SAMPLE_RATE);
+}
+
+/**
+ * Gives a sound the loudness LOUDNESS, with a peak of 1 at most. The takes keep their
+ * levels relative to each other.
+ */
+export function levelSound(sound: Sound): Sound {
+  const takes = [...sound.press, ...sound.release];
+  if (!takes.length) return sound;
+  const mean = takes.reduce((sum, take) => sum + power(take), 0) / takes.length;
+  const loudness = -0.691 + 10 * Math.log10(mean);
+  const gain = Math.min(10 ** ((LOUDNESS - loudness) / 20), 1 / Math.max(...takes.map(peakOf)));
+  const scale = (list: Float32Array[]) => list.map((take) => take.map((value) => value * gain));
+  return { press: scale(sound.press), release: scale(sound.release) };
 }
 
 const exists = (file: string) =>
@@ -223,21 +215,45 @@ const exists = (file: string) =>
   );
 
 /**
- * Reads an audio file as mono samples at SAMPLE_RATE, without the silence around the sound.
+ * Reads an audio file as mono samples at SAMPLE_RATE: all of it, or its first `seconds`.
  */
-async function readSound(file: string, ffmpeg: string): Promise<Float32Array> {
+async function decode(file: string, ffmpeg: string, seconds?: number): Promise<Float32Array> {
   if (!(await exists(file))) throw new Error(`Cannot read the sound file "${file}".`);
+  const limit = seconds ? ['-t', String(seconds)] : [];
   // prettier-ignore
   const { stdout } = await readFfmpeg(ffmpeg, [
-    '-hide_banner', '-loglevel', 'error', '-t', String(MAX_SOUND), '-i', file, '-map', '0:a:0',
+    '-hide_banner', '-loglevel', 'error', ...limit, '-i', file, '-map', '0:a:0',
     '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', 'pipe:1',
   ]).catch((error: Error) => {
     throw new Error(`Cannot read the sound file "${file}": ${error.message}`);
   });
   const samples = new Float32Array(Math.floor(stdout.length / 4));
   for (let i = 0; i < samples.length; i++) samples[i] = stdout.readFloatLE(i * 4);
-  const sound = trimSound(samples);
+  return samples;
+}
+
+/**
+ * Reads an audio file as one take, without the silence around the sound.
+ */
+async function readSound(file: string, ffmpeg: string): Promise<Float32Array> {
+  const sound = trimSound(await decode(file, ffmpeg, MAX_SOUND));
   if (!sound) throw new Error(`The sound file "${file}" has no sound.`);
+  return sound;
+}
+
+/**
+ * The takes of a Button Sounds recording. Its file has all the takes, at the times that
+ * the package gives.
+ */
+async function readRecording(name: SoundName, ffmpeg: string): Promise<Sound> {
+  const file = fileURLToPath(import.meta.resolve(`button-sounds/assets/${name}.mp3`));
+  const samples = await decode(file, ffmpeg);
+  const perMs = SAMPLE_RATE / 1000;
+  const sound: Sound = { press: [], release: [] };
+  for (const [id, [start, length]] of Object.entries(SPRITE_DATA[name])) {
+    const take = trimSound(samples.slice(start * perMs, (start + length) * perMs));
+    if (take) sound[id.startsWith('down') ? 'press' : 'release'].push(take);
+  }
   return sound;
 }
 
@@ -258,56 +274,46 @@ async function generateSound(dir: string, prompt: string, option: string): Promi
 }
 
 /**
- * The sounds of one source that is not the built-in sound. `option` names the source in
- * the errors.
+ * The sound of one source. `option` names the source in the errors.
  */
-async function sourceSounds(
+async function loadSound(
   source: SoundSource,
   option: string,
   dir: string,
   ffmpeg: string,
-): Promise<Float32Array[]> {
-  if (typeof source === 'boolean') return [];
-  if (typeof source === 'string') return [await readSound(path.resolve(source), ffmpeg)];
-  if (Array.isArray(source)) {
-    return Promise.all(source.map((file) => readSound(path.resolve(file), ffmpeg)));
-  }
-  if (!source.prompt) throw new Error(`The ${option} option needs a file or a prompt.`);
-  return [await readSound(await generateSound(dir, source.prompt, option), ffmpeg)];
+): Promise<Sound> {
+  if (typeof source === 'boolean') return { press: [], release: [] };
+  if (isSoundName(source)) return levelSound(await readRecording(source, ffmpeg));
+  let files: string[];
+  if (typeof source === 'string') files = [source];
+  else if (Array.isArray(source)) files = source;
+  else if (!source.prompt) throw new Error(`The ${option} option needs a file or a prompt.`);
+  else files = [await generateSound(dir, source.prompt, option)];
+  const press = await Promise.all(files.map((file) => readSound(path.resolve(file), ffmpeg)));
+  return levelSound({ press, release: [] });
 }
 
 /**
- * The built-in sounds of a key: the recordings in the package.
- */
-function keySounds(ffmpeg: string): Promise<Float32Array[]> {
-  const files = Array.from(Array(KEY_VARIANTS).keys(), (i) =>
-    path.join(KEY_SOUNDS, `key-${String(i + 1).padStart(2, '0')}.mp3`),
-  );
-  return Promise.all(files.map((file) => readSound(file, ffmpeg)));
-}
-
-/**
- * Returns the sounds of the clicks and the keys: the built-in sounds, the files of the
- * options, or sounds that the ElevenLabs API makes from a description and keeps in `dir`.
+ * Returns the sounds of the clicks, the keys and the space bar: Button Sounds recordings,
+ * the files of the options, or sounds that the ElevenLabs API makes from a description
+ * and keeps in `dir`. A keyboard of Button Sounds with a space bar recording uses it.
  */
 export async function loadSounds(
   dir: string,
   sounds: ResolvedOptions['sounds'],
   ffmpeg: string,
 ): Promise<SoundBank> {
-  const { click, key } = sounds;
-  const builtIn = click === true ? clickSounds() : null;
-  return {
-    press: builtIn?.press ?? (await sourceSounds(click, 'sounds.click', dir, ffmpeg)),
-    release: builtIn?.release ?? [],
-    key:
-      key === true ? await keySounds(ffmpeg) : await sourceSounds(key, 'sounds.key', dir, ffmpeg),
-  };
+  const load = (source: SoundSource, option: string) => loadSound(source, option, dir, ffmpeg);
+  const space = spaceBar(sounds.key);
+  // One after the other: the same description then makes one request.
+  const click = await load(sounds.click, 'sounds.click');
+  const key = await load(sounds.key, 'sounds.key');
+  return { click, key, space: space ? await load(space, 'sounds.key') : key };
 }
 
 /**
  * Mixes the sounds into mono samples at SAMPLE_RATE, for a video that shows the output
- * time range from `start` to `end`. Each cue gets one of the sounds of its kind, at a
+ * time range from `start` to `end`. Each cue gets one of the takes of its sound, at a
  * level that changes a little from cue to cue.
  */
 export function mixSounds(
@@ -320,18 +326,18 @@ export function mixSounds(
   const perMs = SAMPLE_RATE / 1000;
   const mix = new Float32Array(Math.max(0, Math.ceil((end - start) * perMs)));
   const rand = random(1);
-  const last = { press: -1, release: -1, key: -1 };
+  const last = new Map<Float32Array[], number>();
   for (const cue of cues) {
     // Each cue takes its numbers, also outside the range: a part of the video then
     // sounds the same as in the full video.
     const pick = rand();
     const gain = volume * LEVEL[cue.kind] * (0.8 + 0.2 * rand());
-    const sounds = bank[cue.kind];
-    if (!sounds.length) continue;
-    let index = Math.floor(pick * sounds.length);
-    if (index === last[cue.kind]) index = (index + 1) % sounds.length;
-    last[cue.kind] = index;
-    const sound = sounds[index];
+    const takes = bank[cue.kind][cue.part];
+    if (!takes.length) continue;
+    let index = Math.floor(pick * takes.length);
+    if (index === last.get(takes)) index = (index + 1) % takes.length;
+    last.set(takes, index);
+    const sound = takes[index];
     const offset = Math.round((cue.at - start) * perMs);
     const to = Math.min(sound.length, mix.length - offset);
     for (let i = Math.max(0, -offset); i < to; i++) mix[offset + i] += sound[i] * gain;

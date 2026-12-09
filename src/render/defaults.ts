@@ -1,3 +1,4 @@
+import { SOUND_NAMES } from 'button-sounds';
 import path from 'node:path';
 import type {
   BackgroundOptions,
@@ -12,6 +13,7 @@ import type {
   SoundSource,
 } from '../types.ts';
 import { RENDER_PRESETS } from './presets.ts';
+import { DEFAULT_SOUNDS, isSoundName } from './sounds.ts';
 
 export interface ResolvedShadow {
   color: string;
@@ -274,6 +276,20 @@ export function musicOptions(value: MusicOptions | string | undefined): MusicOpt
 }
 
 /**
+ * The sound of `sounds.click` or `sounds.key`. `true` is the default recording, and a
+ * string without the extension of an audio file is the name of a Button Sounds recording.
+ */
+function soundSource(value: SoundSource | undefined, option: 'click' | 'key'): SoundSource {
+  if (value === undefined || value === true) return DEFAULT_SOUNDS[option];
+  if (typeof value === 'string' && !AUDIO_FILE.test(value) && !isSoundName(value)) {
+    throw new Error(
+      `Unknown sounds.${option} "${value}". Use an audio file or one of: ${SOUND_NAMES.join(', ')}`,
+    );
+  }
+  return value;
+}
+
+/**
  * Turns the short form of the sounds option into sound options.
  */
 export function soundOptions(value: SoundOptions | boolean | undefined): SoundOptions {
@@ -391,8 +407,8 @@ export function resolveOptions(
     sounds: {
       enabled: sounds.enabled ?? (sounds.click !== undefined || sounds.key !== undefined),
       volume: share(sounds.volume),
-      click: sounds.click ?? true,
-      key: sounds.key ?? true,
+      click: soundSource(sounds.click, 'click'),
+      key: soundSource(sounds.key, 'key'),
     },
     spotlight: merged.spotlight,
     keystrokes: merged.keystrokes as ResolvedOptions['keystrokes'],

@@ -1,3 +1,4 @@
+import { SOUND_NAMES } from 'button-sounds';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -89,6 +90,10 @@ test('the README has each option, flag and call', () => {
   assert.deepEqual(missing(OPTIONS, codeSpans(readme)), [], 'options');
   assert.deepEqual(missing(flags(help), flags(readme)), [], 'flags');
   assert.deepEqual(missingCalls(readme), [], 'calls');
+});
+
+test('the README has each Button Sounds recording', () => {
+  assert.deepEqual(missing(SOUND_NAMES, codeSpans(readme)), []);
 });
 
 test('the skill has each call', () => {

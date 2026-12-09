@@ -1,3 +1,4 @@
+import type { SoundName } from 'button-sounds';
 import type { BrowserContextOptions, LaunchOptions, Locator, Page } from 'playwright';
 
 /**
@@ -998,11 +999,13 @@ export interface MusicOptions {
 }
 
 /**
- * Where a sound comes from. `true` is the built-in sound and `false` is no sound. A string
- * is an audio file, and a list has files that the render uses in turn. An object with a
- * `prompt` is a description of the sound, which the ElevenLabs API then makes.
+ * Where a sound comes from. `true` is the default sound and `false` is no sound. A string
+ * with the extension of an audio file is a file, and any other string is the name of a
+ * recording of Button Sounds (https://buttons.joshwcomeau.com), such as `rival-3`. A list
+ * has files that the render uses in turn. An object with a `prompt` is a description of
+ * the sound, which the ElevenLabs API then makes.
  */
-export type SoundSource = boolean | string | string[] | { prompt: string };
+export type SoundSource = boolean | SoundName | (string & {}) | string[] | { prompt: string };
 
 export interface SoundOptions {
   /**
@@ -1015,13 +1018,14 @@ export interface SoundOptions {
    */
   volume?: number;
   /**
-   * Sound of a mouse click. The built-in sound, which the code makes, has two parts: the
-   * button goes down, then up. A file or a prompt gives the full click. Default: true.
+   * Sound of a mouse click. A recording has a sound when the button goes down and when it
+   * comes up; a file or a prompt gives the full click. Default: `mx-master-3`, a mouse.
    */
   click?: SoundSource;
   /**
-   * Sound of a key: each character that the script types, and each shortcut. The built-in
-   * sounds are recordings of a mechanical keyboard. Default: true.
+   * Sound of a key: each character that the script types, and each shortcut. A keyboard
+   * with a space bar recording uses it for the spaces. Default: `hi75-soft`, a mechanical
+   * keyboard.
    */
   key?: SoundSource;
 }
@@ -1088,7 +1092,7 @@ export interface RenderOptions {
    */
   music?: MusicOptions | string;
   /**
-   * Sounds of the clicks and the keys. `true` uses the built-in sounds.
+   * Sounds of the clicks and the keys. `true` uses the default sounds.
    */
   sounds?: SoundOptions | boolean;
   spotlight?: SpotlightRenderOptions;

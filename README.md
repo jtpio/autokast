@@ -173,7 +173,7 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
 - **Voice.** `--voice` adds a voice that says the captions, in sync with the subtitles.
   `--voice-file` uses a recording of your own voice, and the video follows its pace.
 - **Music and sounds.** `--music` puts a track behind the video, from your own file or from a
-  description. `--sounds` adds a sound to each click and each key.
+  description. `--sounds` adds recorded mouse clicks and key presses.
 - **Frame-perfect capture.** `--set capture.mode=frame-perfect` controls the page clock, so
   page motion is exact at 60 fps on any machine. Use it for the final recording.
 - **Made for agents.** `autokast inspect` prints the timeline and writes a contact sheet, so an
@@ -424,14 +424,40 @@ after the voice. A track that is shorter than the video starts again.
 
 ### Sounds
 
-`--sounds` uses built-in sounds, which are in the package and need no network. A click has a
-sound when the mouse button goes down and a softer sound when it goes up. Each character that
-the script types has a key sound, and each shortcut too: the key sounds are recordings of a
-mechanical keyboard ([credits](assets/sounds/README.md)). The sounds are a little different
-from one to the next. In a script, set `render: { sounds: true }`.
+`--sounds` adds the sound of a mouse to each click and the sound of a mechanical keyboard to
+each key. The sounds are recordings of [Button Sounds](https://buttons.joshwcomeau.com) by
+Josh W. Comeau (MIT licence), which npm installs with autokast: they need no network and no
+key. Each recording has several takes, and a button or a key sounds when it goes down and
+again when it comes up, so a run of clicks or keys does not sound like a machine. The spaces
+have the sound of the space bar. In a script, set `render: { sounds: true }`.
 
-`sounds.click` and `sounds.key` replace a built-in sound with a file, with a list of files
-that the render uses in turn, or with a description for the ElevenLabs sound effects API:
+`sounds.click` and `sounds.key` select other recordings. Listen to them on the
+[Button Sounds site](https://buttons.joshwcomeau.com), then give their names:
+
+```sh
+autokast render .autokast/new-task --set sounds.click=rival-3 --set sounds.key=halo-soft
+```
+
+- **Mouse:** `mx-master-3` (default click), `rival-3`, `rival-3-middle`, `ergo-mx`,
+  `asus-mouse`
+- **Keyboard:** `hi75-soft` (default key), `hi75-medium`, `hi75-hard`, `halo-soft`,
+  `halo-hard`, `halo-shift`, `uhk-soft`, `uhk-medium`, `asus-kbd-soft`, `asus-kbd-medium`,
+  `asus-kbd-hard`
+- **Space bar:** `hi75-space`, `halo-space`, `uhk-space`, `asus-kbd-space`
+- **Gamepad:** `ps5-clicky`, `ps5-double`, `ps5-dull`, `ps5-paddle`, `ps5-snappy`,
+  `sd-clicky`, `sd-distorted`, `sd-metallic`, `sd-resonant`, `sd-squelchy`, `sd-standard`,
+  `iidx`
+- **Toggle:** `synth-on`, `synth-off`, `tonal-on`, `tonal-off`, `guitar-toggle-on`,
+  `guitar-toggle-off`, `lock-open`, `lock-closed`
+- **Other:** `camera-latch`, `carson-microflip`, `heated-blanket`, `hi75-knob`,
+  `kvm-switch`, `led-blacklight`, `low-thumps`, `popper-dice`, `popper-empty`, `raddy-low`,
+  `raddy-medium`, `raddy-high`, `treadmill-flinty`, `treadmill-pitched`, `treadmill-sharp`
+
+A keyboard with a space bar recording uses it for the spaces: `hi75-space` for `hi75-soft`.
+
+`sounds.click` and `sounds.key` also take your own audio file, a list of files that the
+render uses in turn, or a description for the ElevenLabs sound effects API. A value with the
+extension of an audio file is a file, and any other string is the name of a recording:
 
 ```ts
 render: {
@@ -448,9 +474,10 @@ render: { sounds: { click: { prompt: 'one soft mouse click' }, key: false } }
 
 A sound from a description needs the `ELEVENLABS_API_KEY` variable. It is made one time and
 kept in the session directory (`.autokast/<name>/sounds`). The render removes the silence
-before and after each sound. A click from a file or a description is one full sound, and
-`false` removes the sound of the clicks or of the keys. Where a fast part of the video has
-keys very near each other, some of them have no sound. A GIF has no sound.
+before and after each sound, and gives all the sounds the same loudness. A click from a file
+or a description is one full sound, and `false` removes the sound of the clicks or of the
+keys. Where a fast part of the video has keys very near each other, some of them have no
+sound. A GIF has no sound.
 
 ## Options
 
@@ -650,22 +677,22 @@ then over the page.
 `music` can also be a string: an audio file or a description. `sounds` can also be `true` or
 `false`.
 
-| Option           | Default | Meaning                                                                                |
-| ---------------- | ------- | -------------------------------------------------------------------------------------- |
-| `music.enabled`  | `false` | `false` removes the music. `music.file` and `music.prompt` turn the music on.          |
-| `music.file`     | none    | An audio file with the music: see [Music](#music).                                     |
-| `music.prompt`   | none    | A description of the music for the ElevenLabs API. `music.file` replaces it.           |
-| `music.volume`   | `0.5`   | Level of the music, 0 to 1. 1 is the level of the voice.                               |
-| `music.duck`     | `0.25`  | Share of the volume that the music keeps while the voice speaks. 1 changes nothing.    |
-| `music.fadeIn`   | `500`   | Time of the fade at the start of the video, in milliseconds.                           |
-| `music.fadeOut`  | `1500`  | Time of the fade at the end of the video, in milliseconds.                             |
-| `music.loop`     | `true`  | Starts the music again when the track is shorter than the video.                       |
-| `music.start`    | `0`     | Time in the track where the music starts, in milliseconds.                             |
-| `music.model`    | none    | Id of the ElevenLabs music model. The default is the default model of the API.         |
-| `sounds.enabled` | `false` | `true` adds the sounds: see [Sounds](#sounds). `sounds.click` and `sounds.key` do too. |
-| `sounds.volume`  | `0.5`   | Level of the sounds, 0 to 1.                                                           |
-| `sounds.click`   | `true`  | Sound of a click: `true` (built-in), `false`, a file, a list of files or `{ prompt }`. |
-| `sounds.key`     | `true`  | Sound of a key: the same values as `sounds.click`.                                     |
+| Option           | Default       | Meaning                                                                                |
+| ---------------- | ------------- | -------------------------------------------------------------------------------------- |
+| `music.enabled`  | `false`       | `false` removes the music. `music.file` and `music.prompt` turn the music on.          |
+| `music.file`     | none          | An audio file with the music: see [Music](#music).                                     |
+| `music.prompt`   | none          | A description of the music for the ElevenLabs API. `music.file` replaces it.           |
+| `music.volume`   | `0.5`         | Level of the music, 0 to 1. 1 is the level of the voice.                               |
+| `music.duck`     | `0.25`        | Share of the volume that the music keeps while the voice speaks. 1 changes nothing.    |
+| `music.fadeIn`   | `500`         | Time of the fade at the start of the video, in milliseconds.                           |
+| `music.fadeOut`  | `1500`        | Time of the fade at the end of the video, in milliseconds.                             |
+| `music.loop`     | `true`        | Starts the music again when the track is shorter than the video.                       |
+| `music.start`    | `0`           | Time in the track where the music starts, in milliseconds.                             |
+| `music.model`    | none          | Id of the ElevenLabs music model. The default is the default model of the API.         |
+| `sounds.enabled` | `false`       | `true` adds the sounds: see [Sounds](#sounds). `sounds.click` and `sounds.key` do too. |
+| `sounds.volume`  | `0.5`         | Level of the sounds, 0 to 1.                                                           |
+| `sounds.click`   | `mx-master-3` | Sound of a click: a recording, `false`, a file, a list of files or `{ prompt }`.       |
+| `sounds.key`     | `hi75-soft`   | Sound of a key: the same values as `sounds.click`.                                     |
 
 #### Encoding
 
