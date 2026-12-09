@@ -367,11 +367,13 @@ prefix: `--set render.background=ink`. Without the prefix, `record` ignores the 
 gives no error.
 
 A preset sets a full look: `plain` (the page fills the video, and only the spotlights stay),
-`focus` (`plain` with the zooms) or `showcase` (all the effects, with a backdrop and the
-browser frame). Options from the same source override the preset: the other fields of `render`
-in the script, or `--set` next to `--preset` for `render`. The `--preset` flag of `record`
-overrides the `render` options of the script. To record with a preset and one more option, use
-`--set render.preset=plain --set render.captions.enabled=true`.
+`focus` (`plain` with the zooms), `showcase` (all the effects, with a backdrop and the
+browser frame), `glide` (`focus` with automatic zooms when the script has none, a faster
+camera and an idle cursor that fades out) or `studio` (`glide` on the `aurora` backdrop, with
+shortcut keycaps). Options from the same source override the preset: the other fields of
+`render` in the script, or `--set` next to `--preset` for `render`. The `--preset` flag of
+`record` overrides the `render` options of the script. To record with a preset and one more
+option, use `--set render.preset=plain --set render.captions.enabled=true`.
 
 The options that you set most:
 
@@ -391,8 +393,9 @@ All the other options and the defaults are in "Render options" in the README.
 
 Backdrops, light to dark: `paper` (warm white), `fog` (cool gray), `sage` (muted green), `dune`
 (sand), `clay` (terracotta), `dusk` (slate blue with a warm corner), `harbor` (deep teal),
-`graphite` (dark gray), `ink` (blue-black), `ember` (dark brown). Pick one that does not fight
-the app's own colors, and check it with `autokast frame <session> --at 1 --background <name>`.
+`graphite` (dark gray), `ink` (blue-black), `ember` (dark brown). Vivid: `bloom` (peach, pink
+and lilac), `aurora` (violet with cyan and pink). Pick one that does not fight the app's own
+colors, and check it with `autokast frame <session> --at 1 --background <name>`.
 
 The capture scale (`deviceScaleFactor`) is 2 by default. When a zoom needs a higher scale,
 `render` and `inspect` print a warning with the scale to record at, such as 3 for the `close`

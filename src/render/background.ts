@@ -106,6 +106,29 @@ const PRESETS: Record<string, Preset> = {
     vignette: 0.3,
     grain: 3.5,
   },
+  bloom: {
+    stops: ['#f7b48c', '#ef8fae', '#9b8cf0'],
+    angle: 125,
+    lights: [
+      { x: 0.08, y: 0.02, r: 0.6, color: '#ffe3a3', alpha: 0.8 },
+      { x: 0.6, y: 0.5, r: 0.5, color: '#f7a3c4', alpha: 0.4 },
+      { x: 1, y: 1.05, r: 0.7, color: '#6f8ff5', alpha: 0.7 },
+    ],
+    vignette: 0.05,
+    grain: 3,
+  },
+  aurora: {
+    stops: ['#1d1b4f', '#3a2470', '#24124a'],
+    angle: 135,
+    lights: [
+      { x: 0.05, y: 0, r: 0.7, color: '#2fc6d6', alpha: 0.75 },
+      { x: 0.55, y: 0.35, r: 0.55, color: '#6d4ee0', alpha: 0.55 },
+      { x: 1, y: 1, r: 0.7, color: '#ea4f9c', alpha: 0.75 },
+      { x: 0.95, y: 0, r: 0.45, color: '#4a7cf0', alpha: 0.5 },
+    ],
+    vignette: 0.12,
+    grain: 3,
+  },
 };
 
 export const BACKGROUND_PRESETS: string[] = Object.keys(PRESETS);

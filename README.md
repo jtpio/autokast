@@ -210,7 +210,7 @@ and `render`.
 | Flag                | Effect                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | `-o, --out <file>`  | Output file: `.mp4`, `.webm` or `.gif` for a video, `.png` for `frame` and `inspect`      |
-| `--preset <name>`   | `plain`, `focus` or `showcase`: see [Presets](#presets)                                   |
+| `--preset <name>`   | `plain`, `focus`, `showcase`, `glide` or `studio`: see [Presets](#presets)                |
 | `--size <WxH>`      | Output size, for example `1920x1080`                                                      |
 | `--vertical`        | Vertical video: 1080x1920 by default. With `record`, the viewport also turns (720x1280)   |
 | `--fps <n>`         | Output frame rate                                                                         |
@@ -273,10 +273,22 @@ A preset sets several render options at once, so that a common look takes one fl
 | `plain`    | The page fills the video: no backdrop, no zoom, no caption, no keycap. Spotlights stay. |
 | `focus`    | `plain` with the zooms of the script.                                                   |
 | `showcase` | A backdrop, the browser frame, zooms, captions, spotlights and shortcut keycaps.        |
+| `glide`    | `focus` with a faster camera and an idle cursor that fades out: see below.              |
+| `studio`   | `glide` on the `aurora` backdrop, with shortcut keycaps.                                |
 
 ```sh
 autokast render .autokast/new-task -o plain.mp4 --preset plain
 ```
+
+`glide` and `studio` add the motion of a desktop screen recorder:
+
+- When the script has no zoom, the camera zooms in on the clicks and the typing
+  (`zoom.auto`).
+- A camera move takes 800 ms in place of 900 ms and lands like a spring (`zoom.easing`
+  `snappy`), with motion blur (`zoom.motionBlur` 0.5). The camera follows the cursor 1.5
+  times as fast (`zoom.followSpeed`).
+- The cursor fades out after 1 s without a move, and comes back before its next move
+  (`cursor.hideAfter` 1000).
 
 In a script, set `render: { preset: 'focus' }`. The other options from the same source
 override the preset. The `render` field of the script is one source. The flags of `render`,
@@ -468,7 +480,8 @@ export default defineScreencast({
   render: {
     size: { width: 1920, height: 1080 },
     fps: 60,
-    // paper, fog, sage, dune, clay, dusk, harbor, graphite, ink, ember, a CSS color or an image
+    // paper, fog, sage, dune, clay, dusk, harbor, graphite, ink, ember, bloom, aurora,
+    // a CSS color or an image
     background: 'dusk',
     frame: { padding: 0.07, radius: 16, chrome: 'none' }, // none, window, browser
     cursor: { size: 1.9, motionBlur: 0.5, tilt: 1 },
@@ -531,7 +544,7 @@ for one render.
 
 | Option       | Default      | Meaning                                                                                                 |
 | ------------ | ------------ | ------------------------------------------------------------------------------------------------------- |
-| `preset`     | none         | `plain`, `focus` or `showcase`: see [Presets](#presets).                                                |
+| `preset`     | none         | `plain`, `focus`, `showcase`, `glide` or `studio`: see [Presets](#presets).                             |
 | `output`     | `<name>.mp4` | Output file. The extension selects the format: `.mp4`, `.webm` or `.gif`.                               |
 | `size`       | 1920x1080    | Output size, as `{ width, height }`.                                                                    |
 | `vertical`   | `false`      | `true` turns the size so that its long side is vertical.                                                |
@@ -542,7 +555,7 @@ for one render.
 `background` is a backdrop name, a CSS color, the path of an image file, or an object:
 `{ type: 'image', path: 'wallpaper.jpg', blur: 12 }` or
 `{ type: 'gradient', colors: ['#1e3a5f', '#c98b6b'], angle: 135 }`. The backdrops, from light
-to dark:
+to dark, then two vivid ones:
 
 | `paper`                                                                         | `fog`                                                                      | `sage`                                                                         | `dune`                                                                  | `clay`                                                                        |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
@@ -551,6 +564,10 @@ to dark:
 | `dusk`                                                                                           | `harbor`                                                                         | `graphite`                                                                           | `ink`                                                                       | `ember`                                                                         |
 | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | <img src="docs/images/backdrops/dusk.jpg" width="160" alt="dusk: slate blue with a warm corner"> | <img src="docs/images/backdrops/harbor.jpg" width="160" alt="harbor: deep teal"> | <img src="docs/images/backdrops/graphite.jpg" width="160" alt="graphite: dark gray"> | <img src="docs/images/backdrops/ink.jpg" width="160" alt="ink: blue-black"> | <img src="docs/images/backdrops/ember.jpg" width="160" alt="ember: dark brown"> |
+
+| `bloom`                                                                                    | `aurora`                                                                                         |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| <img src="docs/images/backdrops/bloom.jpg" width="160" alt="bloom: peach, pink and lilac"> | <img src="docs/images/backdrops/aurora.jpg" width="160" alt="aurora: violet with cyan and pink"> |
 
 To see a backdrop behind your app, render one frame:
 `autokast frame .autokast/new-task --at 1 --background harbor`.

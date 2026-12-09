@@ -227,6 +227,27 @@ test('a preset sets the look, and the options at its level override it', () => {
   assert.equal(showcase.options.frame.padding, 0.07);
   assert.ok(showcase.band && showcase.keys.length > 0);
 
+  const glide = buildScene(session, { fps: 30, preset: 'glide' });
+  assert.deepEqual(glide.layout.window, plain.layout.window);
+  assert.ok(glide.options.zoom.duration < focus.options.zoom.duration);
+  assert.ok(glide.options.zoom.followSpeed > focus.options.zoom.followSpeed);
+  assert.ok(focus.cursor.opacity.every((o) => o === 1));
+  assert.ok(glide.cursor.opacity.some((o) => o === 0));
+  const unzoomed = { ...session, events: session.events.filter((e) => e.type !== 'zoom') };
+  const scales = (preset: 'focus' | 'glide') =>
+    buildScene(unzoomed, { fps: 30, preset }).camera.scale;
+  assert.ok(scales('focus').every((s) => s === 1));
+  assert.ok(Math.max(...scales('glide')) > 1.5);
+
+  const studio = buildScene(session, { fps: 30, preset: 'studio' });
+  assert.deepEqual(studio.options.background, { type: 'preset', name: 'aurora' });
+  assert.ok(studio.layout.window.width < 1920);
+  assert.equal(studio.options.zoom.easing, 'snappy');
+  assert.equal(studio.options.cursor.hideAfter, 1000);
+  assert.ok(studio.band === null && studio.keys.length > 0);
+  const bloom = buildScene(session, { preset: 'studio', background: 'bloom' });
+  assert.deepEqual(bloom.options.background, { type: 'preset', name: 'bloom' });
+
   const scripted = {
     ...session,
     render: {
@@ -247,7 +268,7 @@ test('a preset sets the look, and the options at its level override it', () => {
 
   assert.throws(
     () => buildScene(session, { preset: 'fancy' as 'plain' }),
-    /Unknown preset "fancy". Use one of: plain, focus, showcase/,
+    /Unknown preset "fancy". Use one of: plain, focus, showcase, glide, studio/,
   );
 });
 
