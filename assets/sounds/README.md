@@ -1,7 +1,35 @@
 # Sounds
 
-The built-in key sounds of the `sounds` render option. Each file is one key press on a
-tactile mechanical keyboard.
+The built-in sounds of the `sounds` render option.
+
+## Click
+
+Each `click-press-*.mp3` file is the left button of a mouse as it goes down, and each
+`click-release-*.mp3` file is the same button as it comes up.
+
+- Author: Josh W. Comeau
+- Source: the `mx-master-3` recording (a Logitech MX Master 3 mouse) of
+  [Button Sounds](https://buttons.joshwcomeau.com), from the
+  [`button-sounds`](https://github.com/joshwcomeau/button-sounds) package, version 1.0.2.
+  The files are the four takes of the recording, cut apart and converted to mono.
+- Licence: MIT, below.
+
+```
+MIT License
+
+Copyright (c) 2026-present Josh Comeau
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Keys
+
+Each `key-*.mp3` file is one key press on a tactile mechanical keyboard.
 
 - Author: StavSounds
 - Source: the pack [Mechanical Keyboards](https://freesound.org/people/StavSounds/packs/42151/)
@@ -22,5 +50,3 @@ tactile mechanical keyboard.
 | `key-10.mp3` | [Keyboard_Tactile_13](https://freesound.org/people/StavSounds/sounds/766629/) |
 | `key-11.mp3` | [Keyboard_Tactile_14](https://freesound.org/people/StavSounds/sounds/766630/) |
 | `key-12.mp3` | [Keyboard_Tactile_15](https://freesound.org/people/StavSounds/sounds/766631/) |
-
-The sound of a mouse click has no file: the code makes it.

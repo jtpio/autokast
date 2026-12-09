@@ -21,8 +21,9 @@ export const SAMPLE_RATE = 48000;
 
 /**
  * Level of each kind of sound, as a share of the volume. A key is softer than a click.
+ * The mouse button sounds about the same when it goes down and when it comes up.
  */
-const LEVEL = { press: 1, release: 0.5, key: 0.6 };
+const LEVEL = { press: 1, release: 1, key: 0.6 };
 
 /**
  * A key less than this time after the key before it has no sound, in milliseconds: the
@@ -45,14 +46,15 @@ const GENERATED_SOUND = 0.5;
  * Number of built-in sounds of each kind. The sounds of one kind are a little different,
  * so that a run of clicks or keys does not sound like a machine.
  */
-const CLICK_VARIANTS = 5;
+const CLICK_VARIANTS = 4;
 const KEY_VARIANTS = 12;
 
 /**
- * Directory of the built-in key sounds in the package: recordings of key presses on a
- * mechanical keyboard. This path is the same from the source and from the build.
+ * Directory of the built-in sounds in the package: recordings of a mouse button and of key
+ * presses on a mechanical keyboard. This path is the same from the source and from the
+ * build.
  */
-const KEY_SOUNDS = fileURLToPath(new URL('../../assets/sounds/', import.meta.url));
+const BUILT_IN_SOUNDS = fileURLToPath(new URL('../../assets/sounds/', import.meta.url));
 
 /**
  * One sound in the video, at the output time `at`: the mouse button goes down (`press`)
@@ -105,98 +107,11 @@ function random(seed: number): () => number {
 }
 
 /**
- * The shape of a built-in click sound: a hit on a small hard part. A burst of noise is the
- * contact, and tones that fade fast are the part that rings. Times are milliseconds.
- */
-interface Strike {
-  length: number;
-  /**
-   * Frequency in hertz, level and decay time of each tone.
-   */
-  tones: [hz: number, level: number, decay: number][];
-  /**
-   * The noise keeps the frequencies from `low` to `high`, in hertz.
-   */
-  noise: { level: number; decay: number; low: number; high: number };
-}
-
-const PRESS: Strike = {
-  length: 45,
-  tones: [
-    [1250, 0.3, 5],
-    [3100, 0.55, 3.4],
-    [4700, 0.8, 2.6],
-    [6500, 1, 2.1],
-    [9400, 0.45, 1.4],
-  ],
-  noise: { level: 0.9, decay: 1.1, low: 2500, high: 12000 },
-};
-
-const RELEASE: Strike = {
-  length: 35,
-  tones: [
-    [1500, 0.2, 4],
-    [3700, 0.5, 2.7],
-    [5600, 0.8, 2.1],
-    [7700, 1, 1.7],
-    [11000, 0.4, 1.1],
-  ],
-  noise: { level: 0.7, decay: 0.9, low: 3500, high: 14000 },
-};
-
-/**
- * Makes one built-in click sound. `rand` moves each tone a little, which gives the variants.
- */
-function strike(shape: Strike, rand: () => number): Float32Array {
-  const samples = new Float32Array(Math.round((shape.length * SAMPLE_RATE) / 1000));
-  const perMs = SAMPLE_RATE / 1000;
-  for (const [hz, level, decay] of shape.tones) {
-    const step = (2 * Math.PI * hz * (0.94 + 0.12 * rand())) / SAMPLE_RATE;
-    const gain = level * (0.75 + 0.5 * rand());
-    const fall = decay * (0.85 + 0.3 * rand()) * perMs;
-    const phase = 2 * Math.PI * rand();
-    for (let i = 0; i < samples.length; i++) {
-      samples[i] += gain * Math.exp(-i / fall) * Math.sin(phase + step * i);
-    }
-  }
-  const { level, decay, low, high } = shape.noise;
-  const smooth = 1 - Math.exp((-2 * Math.PI * high) / SAMPLE_RATE);
-  const keep = Math.exp((-2 * Math.PI * low) / SAMPLE_RATE);
-  let soft = 0;
-  let before = 0;
-  let sharp = 0;
-  for (let i = 0; i < samples.length; i++) {
-    soft += smooth * (rand() * 2 - 1 - soft);
-    sharp = keep * (sharp + soft - before);
-    before = soft;
-    samples[i] += level * Math.exp(-i / (decay * perMs)) * sharp * 2;
-  }
-  // A short rise at the start and a fall at the end: the sound starts and ends at zero.
-  const rise = Math.round(0.25 * perMs);
-  const end = Math.round(samples.length / 4);
-  for (let i = 0; i < rise; i++) samples[i] *= i / rise;
-  for (let i = 0; i < end; i++) samples[samples.length - 1 - i] *= i / end;
-  return normalize(samples);
-}
-
-/**
  * Gives the samples a peak of 1.
  */
 function normalize(samples: Float32Array): Float32Array {
   const peak = samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
   return peak > 0 ? samples.map((value) => value / peak) : samples;
-}
-
-/**
- * The built-in sounds of a click, which the code makes: they need no file, and they are
- * the same each time.
- */
-export function clickSounds(): Pick<SoundBank, 'press' | 'release'> {
-  const variants = (shape: Strike, seed: number) => {
-    const rand = random(seed);
-    return Array.from({ length: CLICK_VARIANTS }, () => strike(shape, rand));
-  };
-  return { press: variants(PRESS, 11), release: variants(RELEASE, 23) };
 }
 
 /**
@@ -277,11 +192,25 @@ async function sourceSounds(
 }
 
 /**
+ * The built-in sounds of a click: recordings in the package of the mouse button as it goes
+ * down and as it comes up.
+ */
+export async function clickSounds(ffmpeg: string): Promise<Pick<SoundBank, 'press' | 'release'>> {
+  const read = (part: string) =>
+    Promise.all(
+      Array.from(Array(CLICK_VARIANTS).keys(), (i) =>
+        readSound(path.join(BUILT_IN_SOUNDS, `click-${part}-${i + 1}.mp3`), ffmpeg),
+      ),
+    );
+  return { press: await read('press'), release: await read('release') };
+}
+
+/**
  * The built-in sounds of a key: the recordings in the package.
  */
 function keySounds(ffmpeg: string): Promise<Float32Array[]> {
   const files = Array.from(Array(KEY_VARIANTS).keys(), (i) =>
-    path.join(KEY_SOUNDS, `key-${String(i + 1).padStart(2, '0')}.mp3`),
+    path.join(BUILT_IN_SOUNDS, `key-${String(i + 1).padStart(2, '0')}.mp3`),
   );
   return Promise.all(files.map((file) => readSound(file, ffmpeg)));
 }
@@ -296,7 +225,7 @@ export async function loadSounds(
   ffmpeg: string,
 ): Promise<SoundBank> {
   const { click, key } = sounds;
-  const builtIn = click === true ? clickSounds() : null;
+  const builtIn = click === true ? await clickSounds(ffmpeg) : null;
   return {
     press: builtIn?.press ?? (await sourceSounds(click, 'sounds.click', dir, ffmpeg)),
     release: builtIn?.release ?? [],

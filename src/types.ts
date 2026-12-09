@@ -1015,7 +1015,7 @@ export interface SoundOptions {
    */
   volume?: number;
   /**
-   * Sound of a mouse click. The built-in sound, which the code makes, has two parts: the
+   * Sound of a mouse click. The built-in sound, a recording of a mouse, has two parts: the
    * button goes down, then up. A file or a prompt gives the full click. Default: true.
    */
   click?: SoundSource;
