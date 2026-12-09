@@ -236,8 +236,9 @@ test('each click and key of the video has a sound', () => {
     event('mouseDown', 1000, { x: 0, y: 0, button: 'left' }),
     event('mouseUp', 1080, { x: 0, y: 0, button: 'left' }),
     key(2000),
-    key(2030),
+    key(2060),
     key(2100, ' '),
+    key(2400),
     event('zoom', 3000),
   ];
   const sounds = buildScene(session, { sounds: true }).options.sounds;
@@ -245,9 +246,10 @@ test('each click and key of the video has a sound', () => {
     { kind: 'click', part: 'press', at: 1000 },
     { kind: 'click', part: 'release', at: 1080 },
     { kind: 'key', part: 'press', at: 2000 },
-    { kind: 'key', part: 'release', at: 2050 },
     { kind: 'space', part: 'press', at: 2100 },
     { kind: 'space', part: 'release', at: 2170 },
+    { kind: 'key', part: 'press', at: 2400 },
+    { kind: 'key', part: 'release', at: 2470 },
   ]);
   const own = planSounds(events, { ...sounds, click: 'click.wav', key: false });
   assert.deepEqual(
@@ -258,7 +260,7 @@ test('each click and key of the video has a sound', () => {
   const keys = planSounds(events, { ...sounds, click: false, key: 'key.wav' });
   assert.deepEqual(
     keys.map((cue) => cue.part),
-    ['press', 'press'],
+    ['press', 'press', 'press'],
   );
   assert.deepEqual(planSounds(events, { ...sounds, enabled: false }), []);
 

@@ -41,14 +41,20 @@ const LEVEL = { click: 1, key: 0.8, space: 0.8 };
 const LOUDNESS = -28;
 
 /**
- * A key less than this time after the key before it has no sound, in milliseconds: the
- * keys of a fast part of the video would else make one noise.
+ * A key less than this time after the last key sound has no sound, in milliseconds. Fast
+ * typing then sounds like a fast typist at most, and not like one long noise.
  */
-const KEY_GAP = 70;
+const KEY_GAP = 100;
 
 /**
- * Longest time from the press of a key to its release, in milliseconds. The recording
- * types each key in one step, so the render gives the time.
+ * A key sound has its release only when the next key sound is this time later or more, in
+ * milliseconds: during fast typing, the presses alone are enough.
+ */
+const KEY_PAUSE = 200;
+
+/**
+ * Time from the press of a key to its release, in milliseconds. The recording types each
+ * key in one step, so the render gives the time.
  */
 const KEY_HOLD = 70;
 
@@ -108,7 +114,8 @@ export function spaceBar(source: SoundSource): SoundName | null {
 
 /**
  * Finds the sounds of a video from its events in output time order. Only a Button Sounds
- * recording has a release; a click from a file or a description is one full sound.
+ * recording has a release; a click from a file or a description is one full sound. A key
+ * has a release only before a pause in the typing.
  */
 export function planSounds(events: TimedEvent[], sounds: ResolvedOptions['sounds']): SoundCue[] {
   if (!sounds.enabled) return [];
@@ -127,10 +134,9 @@ export function planSounds(events: TimedEvent[], sounds: ResolvedOptions['sounds
     }
   }
   const releases = isSoundName(sounds.key)
-    ? keys.map((cue, i): SoundCue => {
-        const hold = Math.min(KEY_HOLD, ((keys[i + 1]?.at ?? Infinity) - cue.at) / 2);
-        return { ...cue, part: 'release', at: cue.at + hold };
-      })
+    ? keys
+        .filter((cue, i) => (keys[i + 1]?.at ?? Infinity) - cue.at >= KEY_PAUSE)
+        .map((cue): SoundCue => ({ ...cue, part: 'release', at: cue.at + KEY_HOLD }))
     : [];
   return [...cues, ...keys, ...releases].sort((a, b) => a.at - b.at);
 }
