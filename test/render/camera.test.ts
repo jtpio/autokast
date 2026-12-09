@@ -444,6 +444,41 @@ test('auto zoom zooms in before the first click, pans to far clicks, and zooms o
   );
 });
 
+test('auto zoom with the cursor follow zooms in with the cursor move and does not pan', () => {
+  const events = [
+    { type: 'mouseDown', t: 2000, out: 2000, x: 200, y: 200, button: 'left' },
+    { type: 'mouseDown', t: 3000, out: 3000, x: 1100, y: 600, button: 'left' },
+    { type: 'mouseDown', t: 9000, out: 9000, x: 640, y: 360, button: 'left' },
+  ] as TimedEvent[];
+  const moves = [
+    { from: 1000, to: 1900, x: 200, y: 200 },
+    { from: 2300, to: 2900, x: 1100, y: 600 },
+    { from: 8000, to: 8900, x: 640, y: 360 },
+  ];
+  const cursorAt = (out: number) => {
+    let p = { x: 640, y: 360 };
+    for (const m of moves) {
+      const k = Math.min(1, Math.max(0, (out - m.from) / (m.to - m.from)));
+      p = { x: p.x + (m.x - p.x) * k, y: p.y + (m.y - p.y) * k };
+    }
+    return p;
+  };
+  const auto = { scale: 1.8, hold: 1500, mergeWindow: 2500 };
+  const zooms = autoZoomEvents(events, cursorAt, VP, auto, 900, 'cursor');
+  assert.deepEqual(
+    zooms.map((z) => [z.out, z.focus ? 'in' : 'out']),
+    [
+      [1000, 'in'],
+      [4500, 'out'],
+      [8000, 'in'],
+      [10500, 'out'],
+    ],
+  );
+  // A cursor that does not move before the click: the camera arrives before the click.
+  const still = autoZoomEvents(events, () => ({ x: 0, y: 0 }), VP, auto, 900, 'cursor');
+  assert.equal(still[0].out, 2000 - 300 - 450);
+});
+
 test('auto zoom is out before the cursor goes to the tab strip, and does not zoom on it', () => {
   const events = [
     { type: 'mouseDown', t: 2000, out: 2000, x: 200, y: 200, button: 'left' },

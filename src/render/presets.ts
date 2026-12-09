@@ -9,8 +9,9 @@ const PLAIN: RenderOptions = {
 };
 
 /**
- * Brisk motion: zooms on clicks and typing when the script has none, a faster camera with
- * a spring landing and motion blur, and a cursor that fades out when it does not move.
+ * Brisk motion: zooms on clicks and typing when the script has none, a faster camera that
+ * travels with the cursor, with a spring landing and motion blur, and a cursor that fades
+ * out when it does not move.
  */
 const GLIDE: RenderOptions = {
   ...PLAIN,
@@ -19,6 +20,7 @@ const GLIDE: RenderOptions = {
     auto: true,
     duration: 800,
     easing: 'snappy',
+    follow: 'cursor',
     followSpeed: 1.5,
     motionBlur: 0.5,
   },

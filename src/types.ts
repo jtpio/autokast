@@ -1038,7 +1038,8 @@ export interface SpotlightRenderOptions {
  * `plain`: the page fills the video, with no zoom, caption or keycap.
  * `focus`: `plain` with the zooms of the script.
  * `showcase`: a backdrop, the browser frame, zooms, captions and shortcut keycaps.
- * `glide`: `focus` with automatic zooms, a faster camera and an idle cursor that fades out.
+ * `glide`: `focus` with automatic zooms, a faster camera that travels with the cursor, and
+ * an idle cursor that fades out.
  * `studio`: `glide` on the `aurora` backdrop, with shortcut keycaps.
  */
 export type PresetName = 'plain' | 'focus' | 'showcase' | 'glide' | 'studio';

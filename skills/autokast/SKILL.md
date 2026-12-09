@@ -369,8 +369,8 @@ gives no error.
 A preset sets a full look: `plain` (the page fills the video, and only the spotlights stay),
 `focus` (`plain` with the zooms), `showcase` (all the effects, with a backdrop and the
 browser frame), `glide` (`focus` with automatic zooms when the script has none, a faster
-camera and an idle cursor that fades out) or `studio` (`glide` on the `aurora` backdrop, with
-shortcut keycaps). Options from the same source override the preset: the other fields of
+camera that travels with the cursor, and an idle cursor that fades out) or `studio` (`glide`
+on the `aurora` backdrop, with shortcut keycaps). Options from the same source override the preset: the other fields of
 `render` in the script, or `--set` next to `--preset` for `render`. The `--preset` flag of
 `record` overrides the `render` options of the script. To record with a preset and one more
 option, use `--set render.preset=plain --set render.captions.enabled=true`.

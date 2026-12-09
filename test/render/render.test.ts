@@ -231,6 +231,7 @@ test('a preset sets the look, and the options at its level override it', () => {
   assert.deepEqual(glide.layout.window, plain.layout.window);
   assert.ok(glide.options.zoom.duration < focus.options.zoom.duration);
   assert.ok(glide.options.zoom.followSpeed > focus.options.zoom.followSpeed);
+  assert.equal(glide.options.zoom.follow, 'cursor');
   assert.ok(focus.cursor.opacity.every((o) => o === 1));
   assert.ok(glide.cursor.opacity.some((o) => o === 0));
   const unzoomed = { ...session, events: session.events.filter((e) => e.type !== 'zoom') };

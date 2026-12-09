@@ -284,9 +284,10 @@ autokast render .autokast/new-task -o plain.mp4 --preset plain
 
 - When the script has no zoom, the camera zooms in on the clicks and the typing
   (`zoom.auto`).
+- In a zoomed shot, the camera travels with the cursor (`zoom.follow` `cursor`), 1.5 times as
+  fast as by default (`zoom.followSpeed`). The camera and the cursor move at the same time.
 - A camera move takes 800 ms in place of 900 ms and lands like a spring (`zoom.easing`
-  `snappy`), with motion blur (`zoom.motionBlur` 0.5). The camera follows the cursor 1.5
-  times as fast (`zoom.followSpeed`).
+  `snappy`), with motion blur (`zoom.motionBlur` 0.5).
 - The cursor fades out after 1 s without a move, and comes back before its next move
   (`cursor.hideAfter` 1000).
 
@@ -608,19 +609,19 @@ then over the page.
 
 #### Zoom
 
-| Option             | Default  | Meaning                                                                                                                                               |
-| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `zoom.enabled`     | `true`   | `false` ignores the zooms of the script: the camera stays on the full view.                                                                           |
-| `zoom.levels`      | see text | Scale of each named level. The defaults are `wide` 1.3, `medium` 1.6 and `close` 2.2.                                                                 |
-| `zoom.follow`      | `edge`   | How the camera reacts to the cursor in a zoomed shot that does not set it: `off`, `edge` (pans when the cursor comes near the edge) or `cursor`.      |
-| `zoom.followSpeed` | `1`      | How fast the camera catches up with the cursor. 2 is twice as fast.                                                                                   |
-| `zoom.duration`    | `900`    | Duration of a camera move that does not set it.                                                                                                       |
-| `zoom.easing`      | `smooth` | Curve of a camera move: see the list below.                                                                                                           |
-| `zoom.maxScale`    | `3`      | Upper limit of the zoom scale.                                                                                                                        |
-| `zoom.mode`        | `camera` | `camera` makes the window larger than the video. `crop` zooms inside a window that does not move.                                                     |
-| `zoom.edges`       | `fill`   | `camera` mode, for a zoomed shot at an edge of the page: `fill` fills the video with the page, `keep` keeps the window edge and the backdrop in view. |
-| `zoom.auto`        | `false`  | `true` adds zooms on clicks and typing when the script has no zoom. Also an object: `{ scale: 1.8, hold: 1500, mergeWindow: 2500 }`.                  |
-| `zoom.motionBlur`  | `0`      | Motion blur of the camera moves, from 0 (off) to 1.                                                                                                   |
+| Option             | Default  | Meaning                                                                                                                                                                                                                                                                  |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `zoom.enabled`     | `true`   | `false` ignores the zooms of the script: the camera stays on the full view.                                                                                                                                                                                              |
+| `zoom.levels`      | see text | Scale of each named level. The defaults are `wide` 1.3, `medium` 1.6 and `close` 2.2.                                                                                                                                                                                    |
+| `zoom.follow`      | `edge`   | How the camera reacts to the cursor in a zoomed shot that does not set it: `off`, `edge` (pans when the cursor comes near the edge) or `cursor`.                                                                                                                         |
+| `zoom.followSpeed` | `1`      | How fast the camera catches up with the cursor. 2 is twice as fast.                                                                                                                                                                                                      |
+| `zoom.duration`    | `900`    | Duration of a camera move that does not set it.                                                                                                                                                                                                                          |
+| `zoom.easing`      | `smooth` | Curve of a camera move: see the list below.                                                                                                                                                                                                                              |
+| `zoom.maxScale`    | `3`      | Upper limit of the zoom scale.                                                                                                                                                                                                                                           |
+| `zoom.mode`        | `camera` | `camera` makes the window larger than the video. `crop` zooms inside a window that does not move.                                                                                                                                                                        |
+| `zoom.edges`       | `fill`   | `camera` mode, for a zoomed shot at an edge of the page: `fill` fills the video with the page, `keep` keeps the window edge and the backdrop in view.                                                                                                                    |
+| `zoom.auto`        | `false`  | `true` adds zooms on clicks and typing when the script has no zoom. Also an object: `{ scale: 1.8, hold: 1500, mergeWindow: 2500 }`. With `zoom.follow` `cursor`, a zoom starts with the cursor move to the click, and the camera follows the cursor to the next clicks. |
+| `zoom.motionBlur`  | `0`      | Motion blur of the camera moves, from 0 (off) to 1.                                                                                                                                                                                                                      |
 
 `zoom.easing` takes one of these curves:
 
