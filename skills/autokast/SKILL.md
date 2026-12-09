@@ -162,6 +162,8 @@ moment has motion or something new to read.
   `edge` (default for `zoomTo`) keeps your framing and pans only when the cursor comes near
   the edge; `cursor` (default for `cast.zoom`) travels with the cursor; `off` never moves.
   Use `off` for a shot that must stay still, and `cursor` when the action crosses the page.
+  The `glide` and `studio` presets make `cursor` the default for `zoomTo` too: set
+  `follow: 'edge'` on a shot that must keep its framing.
 - Use the named levels so that shots of the same kind have the same size: `wide` (1.3) for a
   panel, `medium` (1.6) for a group of controls, `close` (2.2) for one control or a few
   lines. A render can change these values with `zoom.levels`.
