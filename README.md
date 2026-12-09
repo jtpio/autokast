@@ -425,9 +425,9 @@ after the voice. A track that is shorter than the video starts again.
 ### Sounds
 
 `--sounds` uses built-in sounds, which are in the package and need no network. A click has a
-sound when the mouse button goes down and a softer sound when it goes up. Each character that
-the script types has a key sound, and each shortcut too: the key sounds are recordings of a
-mechanical keyboard ([credits](assets/sounds/README.md)). The sounds are a little different
+sound when the mouse button goes down and when it comes up. Each character that the script
+types has a key sound, and each shortcut too. The sounds are recordings of a mouse and of a
+mechanical keyboard ([credits](assets/sounds/README.md)), and they are a little different
 from one to the next. In a script, set `render: { sounds: true }`.
 
 `sounds.click` and `sounds.key` replace a built-in sound with a file, with a list of files

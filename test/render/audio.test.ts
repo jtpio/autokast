@@ -247,22 +247,20 @@ test('each click and key of the video has a sound', () => {
   assert.deepEqual(buildScene(session).sounds, []);
 });
 
-test('the built-in sounds are short, different, and the same each time', async () => {
+test('the built-in sounds are short recordings, with different takes', async () => {
   const peak = (sound: Float32Array) =>
     sound.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
-  const clicks = clickSounds();
+  const clicks = await clickSounds('ffmpeg');
   for (const sounds of [clicks.press, clicks.release]) {
-    assert.equal(sounds.length, 5);
+    assert.equal(sounds.length, 4);
     for (const sound of sounds) {
-      assert.ok(sound.length < 0.1 * SAMPLE_RATE);
+      assert.ok(sound.length > 0.005 * SAMPLE_RATE && sound.length < 0.1 * SAMPLE_RATE);
       assert.ok(Math.abs(peak(sound) - 1) < 1e-6);
-      assert.equal(Math.abs(sound[0]), 0);
     }
     assert.notDeepEqual(sounds[0], sounds[1]);
   }
-  assert.deepEqual(clickSounds().press[2], clicks.press[2]);
 
-  // The key sounds are recordings in the package: they need no key and no network.
+  // The sounds are recordings in the package: they need no key and no network.
   mock.method(globalThis, 'fetch', async () => assert.fail('a request'));
   const sounds = buildScene(session, { sounds: true }).options.sounds;
   const bank = await loadSounds(path.join(dir, 'none'), sounds, 'ffmpeg');
