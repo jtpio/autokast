@@ -428,8 +428,10 @@ after the voice. A track that is shorter than the video starts again.
 each key. The sounds are recordings of [Button Sounds](https://buttons.joshwcomeau.com) by
 Josh W. Comeau (MIT licence), which npm installs with autokast: they need no network and no
 key. Each recording has several takes, and a button or a key sounds when it goes down and
-again when it comes up, so a run of clicks or keys does not sound like a machine. The spaces
-have the sound of the space bar. In a script, set `render: { sounds: true }`.
+again when it comes up. The keys sound like a person who types: the rhythm is not regular,
+the next key often goes down before the last one comes up, each character has its own
+pitch, and the spaces have the sound of the space bar. A short room echo blends the sounds.
+In a script, set `render: { sounds: true }`.
 
 `sounds.click` and `sounds.key` select other recordings. Listen to them on the
 [Button Sounds site](https://buttons.joshwcomeau.com), then give their names:

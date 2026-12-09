@@ -41,22 +41,36 @@ const LEVEL = { click: 1, key: 0.8, space: 0.8 };
 const LOUDNESS = -28;
 
 /**
- * A key less than this time after the last key sound has no sound, in milliseconds. Fast
- * typing then sounds like a fast typist at most, and not like one long noise.
+ * Shortest time from one key sound to the next, in milliseconds: a random time in this
+ * range for each key. A key nearer to the last key sound has no sound, so fast typing
+ * sounds like a fast typist with an irregular rhythm, and not like one long noise.
  */
-const KEY_GAP = 100;
+const KEY_GAP = [45, 100];
 
 /**
- * A key sound has its release only when the next key sound is this time later or more, in
- * milliseconds: during fast typing, the presses alone are enough.
+ * Time from the press of a key to its release, in milliseconds: a random time in this
+ * range for each key. The recording types each key in one step, so the render gives the
+ * time. As with a person who types, the next key often goes down before this one comes up.
  */
-const KEY_PAUSE = 200;
+const KEY_HOLD = [70, 150];
 
 /**
- * Time from the press of a key to its release, in milliseconds. The recording types each
- * key in one step, so the render gives the time.
+ * Largest change of the pitch of a key, as a share. Each character has its own pitch, as
+ * each key of a real keyboard sounds a little different.
  */
-const KEY_HOLD = 70;
+const KEY_PITCH = 0.05;
+
+/**
+ * The room echo of the recordings, which are close and dry: its time to fade by 60 dB in
+ * milliseconds, its impulses per second, its level, and the highest frequency that it
+ * keeps in hertz. The sounds of fast typing then blend as in a room.
+ */
+const ROOM = { decay: 300, density: 2000, level: 0.45, high: 3000 };
+
+/**
+ * Keys that have the sound of the space bar: the large keys.
+ */
+const LARGE_KEYS = [' ', 'Space', '\n', 'Enter'];
 
 /**
  * Longest sound that a file or the ElevenLabs API gives, in seconds.
@@ -76,12 +90,13 @@ export type SoundKind = 'click' | 'key' | 'space';
 
 /**
  * One sound in the video, at the output time `at`: the button or the key goes down
- * (`press`) or comes up (`release`).
+ * (`press`) or comes up (`release`). `rate` changes the speed and the pitch of the take.
  */
 export interface SoundCue {
   kind: SoundKind;
   part: 'press' | 'release';
   at: number;
+  rate?: number;
 }
 
 /**
@@ -114,31 +129,39 @@ export function spaceBar(source: SoundSource): SoundName | null {
 
 /**
  * Finds the sounds of a video from its events in output time order. Only a Button Sounds
- * recording has a release; a click from a file or a description is one full sound. A key
- * has a release only before a pause in the typing.
+ * recording has a release; a click from a file or a description is one full sound.
  */
 export function planSounds(events: TimedEvent[], sounds: ResolvedOptions['sounds']): SoundCue[] {
   if (!sounds.enabled) return [];
   const cues: SoundCue[] = [];
-  const keys: SoundCue[] = [];
+  const rand = random(2);
+  const between = ([low, high]: number[]) => low + (high - low) * rand();
+  let nextKey = -Infinity;
   for (const event of events) {
     if (event.type === 'mouseDown' && sounds.click !== false) {
       cues.push({ kind: 'click', part: 'press', at: event.out });
     } else if (event.type === 'mouseUp' && isSoundName(sounds.click)) {
       cues.push({ kind: 'click', part: 'release', at: event.out });
-    } else if (event.type === 'key' && sounds.key !== false) {
-      if (event.out - (keys.at(-1)?.at ?? -Infinity) < KEY_GAP) continue;
+    } else if (event.type === 'key' && sounds.key !== false && event.out >= nextKey) {
       const { key } = event as TimedEvent<KeyEvent>;
-      const kind = key === ' ' || key === 'Space' ? 'space' : 'key';
-      keys.push({ kind, part: 'press', at: event.out });
+      const kind = LARGE_KEYS.includes(key) ? 'space' : 'key';
+      const rate = 1 + KEY_PITCH * (2 * random(hash(key.toLowerCase()))() - 1);
+      cues.push({ kind, part: 'press', at: event.out, rate });
+      nextKey = event.out + between(KEY_GAP);
+      const hold = between(KEY_HOLD);
+      if (isSoundName(sounds.key)) cues.push({ kind, part: 'release', at: event.out + hold, rate });
     }
   }
-  const releases = isSoundName(sounds.key)
-    ? keys
-        .filter((cue, i) => (keys[i + 1]?.at ?? Infinity) - cue.at >= KEY_PAUSE)
-        .map((cue): SoundCue => ({ ...cue, part: 'release', at: cue.at + KEY_HOLD }))
-    : [];
-  return [...cues, ...keys, ...releases].sort((a, b) => a.at - b.at);
+  return cues.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * A number for a text, the same each time.
+ */
+function hash(text: string): number {
+  let value = 0;
+  for (const char of text) value = Math.imul(value ^ char.codePointAt(0)!, 0x9e3779b1);
+  return value;
 }
 
 /**
@@ -171,6 +194,42 @@ export function trimSound(samples: Float32Array): Float32Array | null {
   const fade = Math.min(sound.length, 5 * perMs);
   for (let i = 0; i < fade; i++) sound[sound.length - 1 - i] *= i / fade;
   return sound;
+}
+
+/**
+ * The impulse response of the room echo as [offset, gain] pairs: sparse random impulses
+ * ("velvet noise") that fade, which costs little to apply.
+ */
+const roomEcho = (() => {
+  const rand = random(3);
+  const perMs = SAMPLE_RATE / 1000;
+  const step = SAMPLE_RATE / ROOM.density;
+  const taps: [number, number][] = [];
+  for (let at = 2 * perMs; at < ROOM.decay * perMs; at += step) {
+    const offset = Math.floor(at + rand() * step);
+    const sign = rand() < 0.5 ? -1 : 1;
+    taps.push([offset, sign * Math.exp((-6.9 * offset) / (ROOM.decay * perMs))]);
+  }
+  const energy = Math.hypot(...taps.map(([, gain]) => gain));
+  return taps.map(([offset, gain]): [number, number] => [offset, (ROOM.level * gain) / energy]);
+})();
+
+/**
+ * A take with the room echo after it. The echo keeps less of the high frequencies, as a
+ * room does.
+ */
+export function addRoom(take: Float32Array): Float32Array {
+  const out = new Float32Array(take.length + roomEcho.at(-1)![0]);
+  for (const [offset, gain] of roomEcho) {
+    for (let i = 0; i < take.length; i++) out[offset + i] += gain * take[i];
+  }
+  const smooth = 1 - Math.exp((-2 * Math.PI * ROOM.high) / SAMPLE_RATE);
+  let low = 0;
+  for (let i = 0; i < out.length; i++) {
+    low += smooth * (out[i] - low);
+    out[i] = low + (take[i] ?? 0);
+  }
+  return out;
 }
 
 /**
@@ -248,8 +307,8 @@ async function readSound(file: string, ffmpeg: string): Promise<Float32Array> {
 }
 
 /**
- * The takes of a Button Sounds recording. Its file has all the takes, at the times that
- * the package gives.
+ * The takes of a Button Sounds recording, with the room echo. Its file has all the takes,
+ * at the times that the package gives.
  */
 async function readRecording(name: SoundName, ffmpeg: string): Promise<Sound> {
   const file = fileURLToPath(import.meta.resolve(`button-sounds/assets/${name}.mp3`));
@@ -258,7 +317,7 @@ async function readRecording(name: SoundName, ffmpeg: string): Promise<Sound> {
   const sound: Sound = { press: [], release: [] };
   for (const [id, [start, length]] of Object.entries(SPRITE_DATA[name])) {
     const take = trimSound(samples.slice(start * perMs, (start + length) * perMs));
-    if (take) sound[id.startsWith('down') ? 'press' : 'release'].push(take);
+    if (take) sound[id.startsWith('down') ? 'press' : 'release'].push(addRoom(take));
   }
   return sound;
 }
@@ -319,8 +378,8 @@ export async function loadSounds(
 
 /**
  * Mixes the sounds into mono samples at SAMPLE_RATE, for a video that shows the output
- * time range from `start` to `end`. Each cue gets one of the takes of its sound, at a
- * level that changes a little from cue to cue.
+ * time range from `start` to `end`. Each cue gets one of the takes of its sound, at its
+ * rate, and at a level that changes from cue to cue as the force of a hand does.
  */
 export function mixSounds(
   cues: SoundCue[],
@@ -337,16 +396,22 @@ export function mixSounds(
     // Each cue takes its numbers, also outside the range: a part of the video then
     // sounds the same as in the full video.
     const pick = rand();
-    const gain = volume * LEVEL[cue.kind] * (0.8 + 0.2 * rand());
+    const gain = volume * LEVEL[cue.kind] * (0.7 + 0.3 * rand());
     const takes = bank[cue.kind][cue.part];
     if (!takes.length) continue;
     let index = Math.floor(pick * takes.length);
     if (index === last.get(takes)) index = (index + 1) % takes.length;
     last.set(takes, index);
     const sound = takes[index];
+    const rate = cue.rate ?? 1;
     const offset = Math.round((cue.at - start) * perMs);
-    const to = Math.min(sound.length, mix.length - offset);
-    for (let i = Math.max(0, -offset); i < to; i++) mix[offset + i] += sound[i] * gain;
+    const to = Math.min(Math.floor((sound.length - 1) / rate) + 1, mix.length - offset);
+    for (let i = Math.max(0, -offset); i < to; i++) {
+      const x = i * rate;
+      const j = Math.floor(x);
+      const value = sound[j] + ((sound[j + 1] ?? sound[j]) - sound[j]) * (x - j);
+      mix[offset + i] += value * gain;
+    }
   }
   return mix;
 }

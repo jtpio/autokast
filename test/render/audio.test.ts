@@ -16,6 +16,7 @@ import {
 } from '../../src/render/music.ts';
 import { buildScene } from '../../src/render/scene.ts';
 import {
+  addRoom,
   levelSound,
   loadSounds,
   mixSounds,
@@ -236,21 +237,37 @@ test('each click and key of the video has a sound', () => {
     event('mouseDown', 1000, { x: 0, y: 0, button: 'left' }),
     event('mouseUp', 1080, { x: 0, y: 0, button: 'left' }),
     key(2000),
-    key(2060),
+    key(2030),
     key(2100, ' '),
-    key(2400),
+    key(2400, 'A'),
     event('zoom', 3000),
   ];
   const sounds = buildScene(session, { sounds: true }).options.sounds;
-  assert.deepEqual(planSounds(events, sounds), [
+  const cues = planSounds(events, sounds);
+  assert.deepEqual(cues.slice(0, 2), [
     { kind: 'click', part: 'press', at: 1000 },
     { kind: 'click', part: 'release', at: 1080 },
-    { kind: 'key', part: 'press', at: 2000 },
-    { kind: 'space', part: 'press', at: 2100 },
-    { kind: 'space', part: 'release', at: 2170 },
-    { kind: 'key', part: 'press', at: 2400 },
-    { kind: 'key', part: 'release', at: 2470 },
   ]);
+  const presses = cues.filter((cue) => cue.kind !== 'click' && cue.part === 'press');
+  assert.deepEqual(
+    presses.map((cue) => [cue.kind, cue.at]),
+    [
+      ['key', 2000],
+      ['space', 2100],
+      ['key', 2400],
+    ],
+    'a key near the last key sound has no sound',
+  );
+  for (const press of presses) {
+    const release = cues.find((cue) => cue.part === 'release' && cue.kind === press.kind)!;
+    const hold = cues.filter((cue) => cue.kind === press.kind && cue.part === 'release');
+    assert.ok(hold.some((cue) => cue.at - press.at >= 70 && cue.at - press.at <= 150));
+    assert.equal(release.rate, press.rate);
+    assert.ok(Math.abs(press.rate! - 1) <= 0.05);
+  }
+  assert.equal(presses[0].rate, presses[2].rate, 'a character has its pitch');
+  assert.notEqual(presses[0].rate, presses[1].rate);
+  assert.deepEqual(planSounds(events, sounds), cues, 'the same each time');
   const own = planSounds(events, { ...sounds, click: 'click.wav', key: false });
   assert.deepEqual(
     own,
@@ -266,10 +283,10 @@ test('each click and key of the video has a sound', () => {
 
   const scene = buildScene(session, { sounds: true });
   const clicks = session.events.filter((e) => e.type === 'mouseDown').length;
-  const presses = (kind: SoundCue['kind']) =>
+  const pressesOf = (kind: SoundCue['kind']) =>
     scene.sounds.filter((cue) => cue.kind === kind && cue.part === 'press');
-  assert.equal(presses('click').length, clicks);
-  assert.ok(presses('key').length);
+  assert.equal(pressesOf('click').length, clicks);
+  assert.ok(pressesOf('key').length);
   assert.deepEqual(buildScene(session).sounds, []);
 });
 
@@ -287,7 +304,7 @@ test('the default sounds are Button Sounds recordings, with a space bar', async 
     [6, 6],
   ]);
   for (const take of Object.values(bank).flatMap((sound) => [...sound.press, ...sound.release])) {
-    assert.ok(take.length > 0.005 * SAMPLE_RATE && take.length < 0.3 * SAMPLE_RATE);
+    assert.ok(take.length > 0.3 * SAMPLE_RATE && take.length < 0.4 * SAMPLE_RATE);
     assert.ok(peak(take) > 0.05 && peak(take) <= 1);
   }
   assert.notDeepEqual(bank.key.press[0], bank.key.press[1]);
@@ -300,6 +317,17 @@ test('the default sounds are Button Sounds recordings, with a space bar', async 
     ['halo-soft', 'asus-kbd-hard', 'halo-space', 'rival-3', 'key.wav', true].map(spaceBar),
     ['halo-space', 'asus-kbd-space', null, null, null, null],
   );
+});
+
+test('a recording gets a room echo that fades', () => {
+  const take = Float32Array.of(1, -1);
+  const room = addRoom(take);
+  assert.ok(room.length > 0.29 * SAMPLE_RATE && room.length < 0.31 * SAMPLE_RATE);
+  assert.ok(Math.abs(room[0] - 1) < 0.1, 'the take comes first');
+  const level = (from: number, to: number) =>
+    Math.max(...room.slice(from * SAMPLE_RATE, to * SAMPLE_RATE).map(Math.abs));
+  assert.ok(level(0.01, 0.05) > 0.01);
+  assert.ok(level(0.25, 0.3) < level(0.01, 0.05) / 20);
 });
 
 test('each sound has the same loudness, with a peak of 1 at most', () => {
@@ -325,7 +353,7 @@ test('a sound from a file loses the silence around it', () => {
 });
 
 test('the mix has each sound at its time, also for a part of the video', () => {
-  const key = { press: [Float32Array.of(1)], release: [] };
+  const key = { press: [Float32Array.of(1, 0)], release: [] };
   const bank: SoundBank = {
     click: { press: [Float32Array.of(1, 1), Float32Array.of(-1, -1)], release: [] },
     key,
@@ -335,15 +363,18 @@ test('the mix has each sound at its time, also for a part of the video', () => {
     { kind: 'click', part: 'press', at: 100 },
     { kind: 'click', part: 'release', at: 150 },
     { kind: 'click', part: 'press', at: 200 },
+    { kind: 'key', part: 'press', at: 500, rate: 0.5 },
     { kind: 'key', part: 'press', at: 999.99 },
   ];
   const mix = mixSounds(cues, bank, 0, 1000, 0.5);
   assert.equal(mix.length, SAMPLE_RATE);
   const at = (ms: number) => mix[(ms * SAMPLE_RATE) / 1000];
-  assert.ok(Math.abs(at(100)) >= 0.4 && Math.abs(at(100)) <= 0.5, `level of ${at(100)}`);
+  assert.ok(Math.abs(at(100)) >= 0.35 && Math.abs(at(100)) <= 0.5, `level of ${at(100)}`);
   assert.equal(at(100.5), 0);
   assert.ok(at(100) * at(200) < 0, 'two clicks in sequence have different sounds');
-  assert.equal(mix.filter((value) => value !== 0).length, 4, 'a sound stops at the end');
+  const slow = Array.from(mix.slice(0.5 * SAMPLE_RATE, 0.5 * SAMPLE_RATE + 3));
+  assert.deepEqual([slow[1] / slow[0], slow[2]], [0.5, 0], 'a lower rate makes a take longer');
+  assert.equal(mix.filter((value) => value !== 0).length, 6, 'a sound stops at the end');
 
   const part = mixSounds(cues, bank, 150, 400, 0.5);
   assert.deepEqual(part, mix.slice(0.15 * SAMPLE_RATE, 0.4 * SAMPLE_RATE));
