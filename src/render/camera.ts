@@ -493,9 +493,29 @@ export function computeCamera(
 }
 
 /**
+ * Output time at which the cursor starts its move to the place it has at `out`, after the
+ * pause before a press. `out` when the cursor does not move just before `out`.
+ */
+function moveStart(cursorAt: (out: number) => { x: number; y: number }, out: number): number {
+  const step = 50;
+  const still = (t: number) => {
+    const a = cursorAt(t);
+    const b = cursorAt(t - step);
+    return Math.hypot(a.x - b.x, a.y - b.y) < 1;
+  };
+  let t = out;
+  while (t > out - 300 && still(t)) t -= step;
+  if (still(t)) return out;
+  while (t > out - 2000 && !still(t)) t -= step;
+  return t;
+}
+
+/**
  * Generates zoom events from clicks and typing: zoom in so the camera arrives
  * about 300 ms before the first click, pan when a later click is far away, and
- * zoom out `hold` ms after the last activity.
+ * zoom out `hold` ms after the last activity. With the `cursor` follow mode, the zoom in
+ * starts with the cursor move to the first click, and the follow does the pans, so the
+ * camera moves with the cursor.
  */
 export function autoZoomEvents(
   events: TimedEvent[],
@@ -503,6 +523,7 @@ export function autoZoomEvents(
   viewport: Size,
   auto: ResolvedAutoZoom,
   duration: number,
+  follow: FollowMode = 'edge',
 ): TimedEvent<ZoomEvent>[] {
   const lead = 300;
   const acts: { out: number; t: number; x: number; y: number }[] = [];
@@ -525,7 +546,12 @@ export function autoZoomEvents(
   while (i < acts.length) {
     const first = acts[i];
     const stop = frameClicks.find((out) => out > first.out) ?? Infinity;
-    const start = Math.max(free, first.out - lead - duration);
+    const start = Math.max(
+      free,
+      follow === 'cursor'
+        ? Math.min(moveStart(cursorAt, first.out), first.out - lead - duration / 2)
+        : first.out - lead - duration,
+    );
     zooms.push({ type: 'zoom', t: first.t, out: start, focus: point(first), scale: auto.scale });
     let center = clampCamera({ scale: auto.scale, cx: first.x, cy: first.y }, viewport);
     let last = first;
@@ -538,7 +564,8 @@ export function autoZoomEvents(
         a.out - lead - duration <= last.out + auto.hold + duration;
       if (!joins || a.out >= stop) break;
       const far =
-        Math.abs(a.x - center.cx) > visibleW * 0.3 || Math.abs(a.y - center.cy) > visibleH * 0.3;
+        follow !== 'cursor' &&
+        (Math.abs(a.x - center.cx) > visibleW * 0.3 || Math.abs(a.y - center.cy) > visibleH * 0.3);
       if (far) {
         const out = Math.max(lastZoom + 1, a.out - lead - duration);
         zooms.push({ type: 'zoom', t: a.t, out, focus: point(a), scale: auto.scale });

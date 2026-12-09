@@ -174,6 +174,7 @@ export function buildScene(
       session.viewport,
       resolved.zoom.auto,
       resolved.zoom.duration,
+      resolved.zoom.follow,
     );
   }
   const said = events

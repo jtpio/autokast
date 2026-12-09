@@ -25,7 +25,8 @@ Common options:
                           a text file for narration)
       --config <file>     JSON file with render options
       --set <key=value>   Set one option by path, e.g. --set zoom.maxScale=2.5 (repeatable)
-      --preset <name>     Render preset: plain, focus or showcase (other options override it)
+      --preset <name>     Render preset: plain, focus, showcase, glide or studio (other options
+                          override it)
       --preview           Fast render: half size, 30 fps, draft quality
       --size <WxH>        Output size, e.g. 1920x1080
       --vertical          Vertical video: the long side of the size is vertical (1080x1920);
