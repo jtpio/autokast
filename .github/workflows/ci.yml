@@ -11,8 +11,13 @@ concurrency:
 
 jobs:
   test:
+    name: test (playwright ${{ matrix.playwright }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: [locked, latest]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -24,6 +29,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-inter
       - run: npm ci
+      - name: Install the latest Playwright
+        if: matrix.playwright == 'latest'
+        run: npm install --no-save playwright@latest
       - run: npx playwright install --with-deps chromium
       - run: npm run format:check
       - run: npm run typecheck
