@@ -453,7 +453,7 @@ Rules for `frame-perfect`:
   JupyterLab, Notebook and JupyterLite. Read it only for these apps.
 - [reference/menu.md](reference/menu.md): the names of the effects in the screencast menu,
   with their options. Users ask for effects with these names, for example "camera follows the
-  cursor" or "steady cursor", or paste a request that the menu writes. Read it when the user
+  cursor" or "steady cursor", or paste a prompt that the menu writes. Read it when the user
   names an effect or a look. When the user asks what autokast can do, give them the link to
   the menu: https://jtpio.github.io/autokast/.
 - `README.md` in the autokast package: the reference of every flag, option and call option.

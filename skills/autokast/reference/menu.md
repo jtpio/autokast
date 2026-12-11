@@ -3,7 +3,7 @@
 # Menu
 
 The menu, https://jtpio.github.io/autokast/, shows the effects of autokast as short clips, each with a name.
-Users ask for effects with these names, or paste a request that the menu writes. This table
+Users ask for effects with these names, or paste a prompt that the menu writes. This table
 gives the options of each name.
 
 An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
