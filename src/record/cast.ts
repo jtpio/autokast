@@ -1142,7 +1142,16 @@ export class Director implements Cast {
 
   private async mouseUp(button: MouseButton, clickCount: number): Promise<void> {
     const { x, y } = this.position;
-    const t = await this.pace.input(() => this.page.mouse.up({ button, clickCount }));
+    const page = this.page;
+    const t = await this.pace.input(() =>
+      page.mouse.up({ button, clickCount }).catch((error: unknown) => {
+        // A click that closes its page, such as a close button, can close it before the
+        // release gets its answer.
+        if (!page.isClosed()) {
+          throw error;
+        }
+      }),
+    );
     this.timeline.push({ type: 'mouseUp', t, x, y, button });
   }
 
