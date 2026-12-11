@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>autokast lookbook</title>
+    <meta
+      name="claude:search"
+      content="An interactive menu of autokast screencast effects. Each effect is a short looping clip: pick the looks, camera moves, cursor styles, captions, frames and sounds that you want, and the page writes a request to paste to a coding agent. The address of the page keeps the choices, so a set of effects can be bookmarked or shared. It works like a restaurant menu with an order ticket, or a prompt builder."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    />
+    <!-- Made by docs/menu.ts: run `npm run docs:menu` to build the page with its clips. -->
+    <style>
+      /* VOICE everyday tool, calm and exact
+         IDEA a restaurant menu with an order ticket: tick dishes, the ticket fills
+         PICTURE the grid of looping clips itself, the ticket beside it
+         COLOUR white ground, dusk slate ticket from the autokast backdrop, green ticks for picks, clay for actions
+         TYPE Instrument Sans + JetBrains Mono for options
+         LAYOUT laptop: menu left, sticky ticket right; phone: menu, ticket as a bottom sheet */
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#ffffff, #12141b);
+        --ink: light-dark(#15161c, #eceef3);
+        --muted: light-dark(#5b6070, #9ea3b3);
+        --line: light-dark(#e2e3e9, #2a2e3d);
+        --card: light-dark(#f5f5f8, #1a1d28);
+        --slate: light-dark(#2f3652, #232a44);
+        --paper: #f3efe8;
+        --paper-2: #c9c6d6;
+        --accent: light-dark(#c9663f, #e58b62);
+        --pick: light-dark(#16a34a, #2fc46c);
+        --pick-bg: light-dark(#ecfaf1, #15291e);
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.5 'Instrument Sans',
+          system-ui,
+          sans-serif;
+        overflow-x: clip;
+      }
+      code {
+        font-family: 'JetBrains Mono', ui-monospace, monospace;
+        font-size: 12.5px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      a {
+        color: inherit;
+      }
+      header {
+        background: var(--slate);
+        color: var(--paper);
+        padding: 26px max(4vw, 16px) 0;
+      }
+      header h1 {
+        margin: 0 0 14px;
+        font-size: clamp(30px, 4vw, 42px);
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        font-weight: 700;
+      }
+      header h1 span {
+        font-weight: 500;
+        color: var(--paper-2);
+      }
+      nav {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      nav button {
+        flex: none;
+        border: 0;
+        background: none;
+        color: var(--paper-2);
+        padding: 10px 12px;
+        border-radius: 8px 8px 0 0;
+        font-weight: 500;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      nav button:hover,
+      nav button:focus-visible {
+        color: var(--paper);
+        background: #ffffff14;
+        outline: none;
+      }
+      .wrap {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 32px;
+        max-width: 1500px;
+        margin: 0 auto;
+        padding: 8px max(4vw, 16px) 64px;
+      }
+      section {
+        padding-top: 28px;
+        scroll-margin-top: 8px;
+      }
+      h2 {
+        font-size: 24px;
+        letter-spacing: -0.01em;
+        margin: 0 0 4px;
+      }
+      .intro {
+        color: var(--muted);
+        margin: 0 0 16px;
+        max-width: 72ch;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        text-align: start;
+        background: var(--card);
+        border: 2px solid transparent;
+        border-radius: 12px;
+        padding: 0;
+        cursor: pointer;
+        overflow: hidden;
+        transition: border-color 0.15s;
+      }
+      .card:hover,
+      .chip:hover,
+      .swatch:hover {
+        border-color: var(--line);
+      }
+      .card:focus-visible,
+      .chip:focus-visible,
+      .swatch:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .card video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        object-fit: contain;
+        background: #0e1018;
+      }
+      .card .t {
+        padding: 10px 12px 12px;
+        display: grid;
+        gap: 4px;
+      }
+      .card b {
+        font-size: 16px;
+        line-height: 1.25;
+      }
+      .card span {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.4;
+      }
+      .card code,
+      .chip code {
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+      [aria-pressed='true'] {
+        border-color: var(--pick) !important;
+        box-shadow: 0 0 0 1px var(--pick);
+        background: var(--pick-bg);
+      }
+      /*
+       * A ring on hover, and a green tick when picked, as in the photo picker of a phone.
+       */
+      .tick {
+        position: absolute;
+        top: 8px;
+        left: 8px;
+        z-index: 1;
+        width: 28px;
+        height: 28px;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        background: #0000004d;
+        box-shadow: 0 1px 4px #0006;
+        display: grid;
+        place-items: center;
+        opacity: 0;
+        transition: opacity 0.15s;
+      }
+      .tick svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: #fff;
+        stroke-width: 3.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        visibility: hidden;
+      }
+      :hover > .tick,
+      :focus-visible > .tick,
+      [aria-pressed='true'] > .tick {
+        opacity: 1;
+      }
+      [aria-pressed='true'] > .tick {
+        background: var(--pick);
+      }
+      [aria-pressed='true'] > .tick svg {
+        visibility: visible;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .chip {
+        display: grid;
+        gap: 2px;
+        text-align: start;
+        background: var(--card);
+        border: 2px solid transparent;
+        border-radius: 10px;
+        padding: 9px 12px;
+        min-height: 44px;
+        cursor: pointer;
+        max-width: 100%;
+      }
+      .chip[aria-pressed='true'] b::before {
+        content: '✓ ';
+        color: var(--pick);
+      }
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+        gap: 10px;
+        margin-top: 14px;
+      }
+      .swatch {
+        position: relative;
+        border: 2px solid transparent;
+        border-radius: 10px;
+        background: var(--card);
+        padding: 4px 4px 6px;
+        cursor: pointer;
+      }
+      .swatch img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16/9;
+        border-radius: 6px;
+      }
+      .swatch .tick {
+        top: 10px;
+        left: 10px;
+        width: 24px;
+        height: 24px;
+      }
+      .swatch code {
+        display: block;
+        margin-top: 4px;
+        text-align: center;
+      }
+      .sub {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 20px 0 0;
+        color: var(--muted);
+      }
+      aside {
+        position: sticky;
+        top: 16px;
+        align-self: start;
+        margin-top: 28px;
+        max-height: calc(100vh - 32px);
+        overflow: auto;
+        background: var(--slate);
+        color: var(--paper);
+        border-radius: 16px;
+        padding: 20px;
+      }
+      aside h2 {
+        font-size: 22px;
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+      }
+      aside h2 small {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--paper-2);
+      }
+      label {
+        display: block;
+        font-size: 14px;
+        color: var(--paper-2);
+        margin-top: 12px;
+      }
+      input[type='text'] {
+        width: 100%;
+        margin-top: 4px;
+        font:
+          16px 'Instrument Sans',
+          sans-serif;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #ffffff33;
+        background: #00000026;
+        color: var(--paper);
+      }
+      input[type='text']:focus {
+        outline: 2px solid var(--accent);
+        border-color: transparent;
+      }
+      ol {
+        list-style: none;
+        margin: 14px 0 0;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+      }
+      ol li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: #ffffff12;
+        border-radius: 8px;
+        padding: 4px 4px 4px 10px;
+      }
+      ol li::before {
+        content: '✓';
+        flex: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--pick);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        display: grid;
+        place-items: center;
+      }
+      ol li span {
+        flex: 1;
+        font-size: 15px;
+      }
+      .x {
+        flex: none;
+        width: 36px;
+        height: 36px;
+        border: 0;
+        background: none;
+        color: var(--paper-2);
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 18px;
+      }
+      .x:hover {
+        background: #ffffff1f;
+        color: var(--paper);
+      }
+      .empty {
+        color: var(--paper-2);
+        font-size: 15px;
+        margin: 14px 0 0;
+      }
+      .note {
+        margin: 10px 0 0;
+        font-size: 14px;
+        color: #ffd9c7;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 14px 0 0;
+        background: #0000002e;
+        border-radius: 10px;
+        padding: 12px;
+        font:
+          13px/1.55 'JetBrains Mono',
+          ui-monospace,
+          monospace;
+        color: var(--paper);
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        color: var(--paper);
+        min-height: 44px;
+      }
+      .check input {
+        width: 18px;
+        height: 18px;
+        accent-color: var(--accent);
+      }
+      .btn {
+        border: 0;
+        border-radius: 10px;
+        min-height: 44px;
+        padding: 0 18px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .primary {
+        background: var(--accent);
+        color: #fff;
+        flex: 1;
+      }
+      .ghost {
+        background: #ffffff1a;
+        color: var(--paper);
+      }
+      .btn:focus-visible,
+      .x:focus-visible {
+        outline: 3px solid var(--paper);
+        outline-offset: 2px;
+      }
+      .status {
+        font-size: 14px;
+        color: var(--paper-2);
+        min-height: 21px;
+        margin-top: 6px;
+      }
+      .bar {
+        display: none;
+      }
+      @media (max-width: 999px) {
+        .wrap {
+          grid-template-columns: minmax(0, 1fr);
+          padding-bottom: 110px;
+        }
+        aside {
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          top: auto;
+          margin: 0;
+          border-radius: 16px 16px 0 0;
+          max-height: min(80vh, 680px);
+          z-index: 5;
+          box-shadow: 0 -6px 24px #0004;
+          padding: 12px 16px 16px;
+          transform: translateY(calc(100% - 76px));
+          transition: transform 0.25s;
+        }
+        aside.open {
+          transform: none;
+        }
+        .bar {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          min-height: 52px;
+        }
+        .bar b {
+          flex: 1;
+        }
+        aside > h2 {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1><span>autokast</span> lookbook</h1>
+      <nav id="nav"></nav>
+    </header>
+    <div class="wrap">
+      <main id="menu"></main>
+      <aside id="ticket" aria-label="Your request">
+        <div class="bar">
+          <b id="barText">Your request</b
+          ><button class="btn primary" id="barCopy" type="button">Copy</button
+          ><button class="btn ghost" id="barOpen" type="button" aria-expanded="false">Show</button>
+        </div>
+        <h2>Your request <small id="count"></small></h2>
+        <label for="url">App URL</label>
+        <input type="text" id="url" autocomplete="off" />
+        <label for="what">What the video shows</label>
+        <input type="text" id="what" autocomplete="off" />
+        <ol id="picked"></ol>
+        <p class="empty" id="empty">No effect yet: the agent uses the default look.</p>
+        <div id="notes"></div>
+        <pre id="out"></pre>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="opts" /> Add the options</label>
+        </div>
+        <div class="row">
+          <button class="btn primary" id="copy" type="button">Copy request</button>
+          <button class="btn ghost" id="link" type="button">Copy link</button>
+          <button class="btn ghost" id="clear" type="button">Clear</button>
+        </div>
+        <div class="status" id="status" role="status"></div>
+      </aside>
+    </div>
+    <script type="application/json" id="data"></script>
+    <script>
+      {
+        const SECTIONS = JSON.parse(document.getElementById('data').textContent);
+        const KEY = 'autokast-menu-v1';
+        const DEFAULT = ['studio', 'spring-landing', 'subtitles', 'a-voice'];
+        const NO_CAPTIONS = ['plain', 'focus', 'glide', 'studio'];
+        const NO_PADDING = ['plain', 'focus', 'glide'];
+        const TICK =
+          '<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.5 4.5 8.5-9.5"/></svg></span>';
+        const $ = (id) => document.getElementById(id);
+        const esc = (s) =>
+          String(s).replace(
+            /[&<>"']/g,
+            (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+          );
+        const inline = (s) =>
+          esc(s)
+            .replace(/`([^`]+)`/g, '<code>$1</code>')
+            .replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+        const slug = (s) =>
+          s
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '');
+
+        const items = [];
+        const add = (item) => items.push({ ...item, slug: slug(item.name) }) - 1;
+
+        /**
+         * Key and value of an option. Two items that set one key to two values exclude each other.
+         */
+        function parse(option) {
+          if (option === 'no preset') return ['--preset', ''];
+          if (option.startsWith('-')) {
+            const [key, ...value] = option.split(' ');
+            return [key, value.join(' ')];
+          }
+          const i = option.indexOf('=');
+          return i > 0 ? [option.slice(0, i), option.slice(i + 1)] : [option, ''];
+        }
+
+        $('menu').innerHTML = SECTIONS.map((s) => {
+          const cards = s.cards
+            .map((c) => {
+              const i = add(c);
+              const clip = `clips/${esc(c.clip)}`;
+              return `<button class="card" type="button" data-i="${i}" aria-pressed="false">${TICK}<video muted loop playsinline preload="none" poster="${clip}.jpg" data-src="${clip}.mp4"></video><span class="t"><b>${esc(c.name)}</b><span>${inline(c.text)}</span><code>${c.options.map(esc).join(' ')}</code></span></button>`;
+            })
+            .join('');
+          const swatches = s.backdrops
+            .map((b) => {
+              const i = add({
+                name: `${b[0].toUpperCase()}${b.slice(1)} backdrop`,
+                options: [`background=${b}`],
+              });
+              return `<button class="swatch" type="button" data-i="${i}" aria-pressed="false" aria-label="${esc(b)} backdrop">${TICK}<img src="backdrops/${esc(b)}.jpg" alt="" loading="lazy"><code>${esc(b)}</code></button>`;
+            })
+            .join('');
+          const chips = s.more
+            .map((m) => {
+              const i = add(m);
+              return `<button class="chip" type="button" data-i="${i}" aria-pressed="false" title="${esc(m.text)}"><b>${esc(m.name)}</b><code>${m.options.map(esc).join(' ')}</code></button>`;
+            })
+            .join('');
+          return (
+            `<section id="${slug(s.title)}"><h2>${esc(s.title)}</h2><p class="intro">${inline(s.intro)}</p>` +
+            (cards ? `<div class="grid">${cards}</div>` : '') +
+            (swatches
+              ? `<p class="sub">Backdrops</p><div class="swatches">${swatches}</div>`
+              : '') +
+            (chips
+              ? (cards || swatches ? '<p class="sub">Also</p>' : '') +
+                `<div class="chips">${chips}</div>`
+              : '') +
+            '</section>'
+          );
+        }).join('');
+        $('nav').innerHTML = SECTIONS.map(
+          (s) => `<button type="button" data-go="${slug(s.title)}">${esc(s.title)}</button>`,
+        ).join('');
+
+        const bySlug = new Map(items.map((it, i) => [it.slug, i]));
+        const fromSlugs = (slugs) => slugs.map((s) => bySlug.get(s)).filter((i) => i !== undefined);
+        // The hash holds the choices, as slugs between two dashes: #studio--spring-landing.
+        const fromHash = () => fromSlugs(decodeURIComponent(location.hash.slice(1)).split('--'));
+        let state = {
+          picked: DEFAULT,
+          url: 'http://localhost:3000',
+          what: 'how to create a project',
+          opts: true,
+        };
+        try {
+          const saved = JSON.parse(localStorage.getItem(KEY));
+          if (saved && Array.isArray(saved.picked)) state = { ...state, ...saved };
+        } catch {}
+        let picked = fromHash();
+        if (picked.length === 0) picked = fromSlugs(state.picked);
+
+        function toggle(i) {
+          if (picked.includes(i)) {
+            picked = picked.filter((p) => p !== i);
+            return;
+          }
+          const mine = new Map(items[i].options.map(parse));
+          picked = picked.filter(
+            (p) => !items[p].options.map(parse).some(([k, v]) => mine.has(k) && mine.get(k) !== v),
+          );
+          picked.push(i);
+        }
+
+        /**
+         * Options that the choices need on top of their own, with the reason.
+         */
+        function extras(chosen) {
+          const opts = chosen.flatMap((it) => it.options.map(parse));
+          const preset = opts.find(([k]) => k === '--preset')?.[1];
+          const has = (re) => opts.some(([k]) => re.test(k));
+          const out = [];
+          if (NO_CAPTIONS.includes(preset) && has(/^(captions\.|cast\.caption)/))
+            out.push(['captions.enabled=true', `the ${preset} look hides the captions`]);
+          if (preset === 'plain' && has(/^zoom\./))
+            out.push(['zoom.enabled=true', 'the plain look has no zoom']);
+          if (NO_PADDING.includes(preset) && has(/^(background|frame\.)/))
+            out.push(['frame.padding=0.07', `the ${preset} look has no space around the window`]);
+          return out;
+        }
+
+        function request() {
+          const chosen = picked.map((i) => items[i]);
+          const lines = [
+            `Record a screencast of ${state.url || 'my app'} that shows ${state.what || 'its main feature'}.`,
+          ];
+          if (chosen.length) {
+            lines.push('', 'Use these effects of the autokast menu:');
+            for (const it of chosen)
+              lines.push(state.opts ? `- ${it.name} (${it.options.join(', ')})` : `- ${it.name}`);
+            for (const [opt, why] of extras(chosen))
+              lines.push(
+                state.opts ? `- Also ${opt}: ${why}` : `- Keep these effects visible: ${why}`,
+              );
+          }
+          return lines.join('\n');
+        }
+
+        function render() {
+          for (const el of document.querySelectorAll('[data-i]')) {
+            el.setAttribute('aria-pressed', String(picked.includes(Number(el.dataset.i))));
+          }
+          $('picked').innerHTML = picked
+            .map(
+              (i) =>
+                `<li><span>${esc(items[i].name)}</span><button class="x" type="button" data-remove="${i}" aria-label="Remove ${esc(items[i].name)}">×</button></li>`,
+            )
+            .join('');
+          $('empty').hidden = picked.length > 0;
+          $('notes').innerHTML = extras(picked.map((i) => items[i]))
+            .map(
+              ([opt, why]) =>
+                `<p class="note">The request adds <code>${esc(opt)}</code>: ${esc(why)}.</p>`,
+            )
+            .join('');
+          const count = picked.length === 1 ? '1 effect' : `${picked.length} effects`;
+          $('count').textContent = count;
+          $('barText').textContent = count;
+          $('out').textContent = request();
+          const slugs = picked.map((i) => items[i].slug);
+          try {
+            history.replaceState(
+              null,
+              '',
+              slugs.length ? `#${slugs.join('--')}` : location.pathname + location.search,
+            );
+          } catch {}
+          try {
+            localStorage.setItem(KEY, JSON.stringify({ ...state, picked: slugs }));
+          } catch {}
+        }
+
+        async function copy(text, done) {
+          try {
+            await navigator.clipboard.writeText(text);
+            $('status').textContent = done;
+          } catch {
+            const range = document.createRange();
+            range.selectNodeContents($('out'));
+            getSelection().removeAllRanges();
+            getSelection().addRange(range);
+            $('status').textContent = 'The text is selected: press Ctrl+C or ⌘C to copy it.';
+          }
+        }
+
+        // Videos play only while they are on screen, and on hover when motion is reduced.
+        const still = matchMedia('(prefers-reduced-motion: reduce)');
+        const load = (v) => v.src || (v.src = v.dataset.src);
+        const play = (v) => {
+          load(v);
+          v.play().catch(() => {});
+        };
+        const watcher = new IntersectionObserver(
+          (entries) => {
+            for (const { target, isIntersecting } of entries) {
+              if (isIntersecting && !still.matches) play(target);
+              else target.pause();
+            }
+          },
+          { rootMargin: '200px 0px' },
+        );
+        for (const v of document.querySelectorAll('video')) watcher.observe(v);
+        $('menu').addEventListener('pointerover', (e) => {
+          const v = still.matches && e.target.closest('.card')?.querySelector('video');
+          if (v) play(v);
+        });
+        $('menu').addEventListener('pointerout', (e) => {
+          const v = still.matches && e.target.closest('.card')?.querySelector('video');
+          if (v) v.pause();
+        });
+
+        $('menu').addEventListener('click', (e) => {
+          const el = e.target.closest('[data-i]');
+          if (!el) return;
+          toggle(Number(el.dataset.i));
+          $('status').textContent = '';
+          render();
+        });
+        $('nav').addEventListener('click', (e) => {
+          const id = e.target.closest('[data-go]')?.dataset.go;
+          if (id) $(id).scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' });
+        });
+        $('picked').addEventListener('click', (e) => {
+          const el = e.target.closest('[data-remove]');
+          if (!el) return;
+          picked = picked.filter((p) => p !== Number(el.dataset.remove));
+          render();
+        });
+        window.addEventListener('hashchange', () => {
+          const next = fromHash();
+          if (next.join() !== picked.join()) {
+            picked = next;
+            render();
+          }
+        });
+        $('url').value = state.url;
+        $('what').value = state.what;
+        $('opts').checked = state.opts;
+        $('url').addEventListener('input', (e) => {
+          state.url = e.target.value.trim();
+          render();
+        });
+        $('what').addEventListener('input', (e) => {
+          state.what = e.target.value.trim();
+          render();
+        });
+        $('opts').addEventListener('change', (e) => {
+          state.opts = e.target.checked;
+          render();
+        });
+        $('copy').addEventListener('click', () =>
+          copy(request(), 'Copied. Paste it to your agent.'),
+        );
+        $('barCopy').addEventListener('click', () =>
+          copy(request(), 'Copied. Paste it to your agent.'),
+        );
+        // In a frame, the address of the frame is not the address that people see.
+        $('link').hidden = window.top !== window;
+        $('link').addEventListener('click', () =>
+          copy(location.href, 'Copied the link to these effects.'),
+        );
+        $('clear').addEventListener('click', () => {
+          picked = [];
+          $('status').textContent = '';
+          render();
+        });
+        $('barOpen').addEventListener('click', () => {
+          const open = $('ticket').classList.toggle('open');
+          $('barOpen').textContent = open ? 'Hide' : 'Show';
+          $('barOpen').setAttribute('aria-expanded', String(open));
+        });
+        render();
+      }
+    </script>
+  </body>
+</html>

@@ -11,6 +11,7 @@ const read = (...parts: string[]) => readFile(path.join(root, ...parts), 'utf8')
 
 const readme = await read('README.md');
 const skill = await read('skills', 'autokast', 'SKILL.md');
+const menu = await read('skills', 'autokast', 'reference', 'menu.md');
 const types = await read('src', 'types.ts');
 const help = execFileSync(process.execPath, [path.join(root, 'src', 'cli.ts'), '--help'], {
   encoding: 'utf8',
@@ -102,4 +103,11 @@ test('the skill names only options, flags and calls that exist', () => {
   assert.deepEqual(missing(flags(cli), flags(help)), [], 'flags');
   const calls = Array.from(skill.matchAll(/\bcast\.(\w+)/g), (match) => match[1]);
   assert.deepEqual(missing(calls, [...CALLS, 'page', 'viewport', 'tabs']), [], 'calls');
+});
+
+test('the menu names only options, flags and calls that exist', () => {
+  assert.deepEqual(missing(namedOptions(menu), codeSpans(readme)), [], 'options');
+  assert.deepEqual(missing(flags(menu), flags(help)), [], 'flags');
+  const calls = Array.from(menu.matchAll(/\bcast\.(\w+)/g), (match) => match[1]);
+  assert.deepEqual(missing(calls, CALLS), [], 'calls');
 });
