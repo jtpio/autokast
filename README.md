@@ -3,7 +3,7 @@
 Automated, polished screencasts of web apps. Built for agents.
 
 **[Open the screencast menu →](https://jtpio.github.io/autokast/)** Each effect is a short
-clip. Pick the effects that you want, and the menu writes the request for your agent.
+clip. Pick the effects that you want, and the menu writes the prompt for your agent.
 
 https://github.com/user-attachments/assets/086be325-b794-4391-9ec5-87e619862c43
 
@@ -85,7 +85,7 @@ and renders the video.
 
 Make the video your own: choose the look, the camera, the cursor, the captions and more. The
 **[screencast menu](https://jtpio.github.io/autokast/)** shows each effect as a short clip, and
-writes the request to paste to your agent. You can also ask for the effects by name:
+writes the prompt to paste to your agent. You can also ask for the effects by name:
 
 > Use the **studio** look and a **spring landing**. Show **subtitles** and add **a voice**.
 

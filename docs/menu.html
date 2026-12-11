@@ -6,7 +6,7 @@
     <title>autokast lookbook</title>
     <meta
       name="claude:search"
-      content="An interactive menu of autokast screencast effects. Each effect is a short looping clip: pick the looks, camera moves, cursor styles, captions, frames and sounds that you want, and the page writes a request to paste to a coding agent. The address of the page keeps the choices, so a set of effects can be bookmarked or shared. It works like a restaurant menu with an order ticket, or a prompt builder."
+      content="An interactive menu of autokast screencast effects. Each effect is a short looping clip: pick the looks, camera moves, cursor styles, captions, frames and sounds that you want, and the page writes a prompt to paste to a coding agent. The address of the page keeps the choices, so a set of effects can be bookmarked or shared. It works like a restaurant menu with an order ticket, or a prompt builder."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link
@@ -506,13 +506,13 @@
     </header>
     <div class="wrap">
       <main id="menu"></main>
-      <aside id="ticket" aria-label="Your request">
+      <aside id="ticket" aria-label="Your prompt">
         <div class="bar">
-          <b id="barText">Your request</b
+          <b id="barText">Your prompt</b
           ><button class="btn primary" id="barCopy" type="button">Copy</button
           ><button class="btn ghost" id="barOpen" type="button" aria-expanded="false">Show</button>
         </div>
-        <h2>Your request <small id="count"></small></h2>
+        <h2>Your prompt <small id="count"></small></h2>
         <label for="url">App URL</label>
         <input type="text" id="url" autocomplete="off" />
         <label for="what">What the video shows</label>
@@ -525,7 +525,7 @@
           <label class="check"><input type="checkbox" id="opts" /> Add the options</label>
         </div>
         <div class="row">
-          <button class="btn primary" id="copy" type="button">Copy request</button>
+          <button class="btn primary" id="copy" type="button">Copy prompt</button>
           <button class="btn ghost" id="link" type="button">Copy link</button>
           <button class="btn ghost" id="clear" type="button">Clear</button>
         </div>
@@ -660,7 +660,7 @@
           return out;
         }
 
-        function request() {
+        function promptText() {
           const chosen = picked.map((i) => items[i]);
           const lines = [
             `Record a screencast of ${state.url || 'my app'} that shows ${state.what || 'its main feature'}.`,
@@ -691,13 +691,13 @@
           $('notes').innerHTML = extras(picked.map((i) => items[i]))
             .map(
               ([opt, why]) =>
-                `<p class="note">The request adds <code>${esc(opt)}</code>: ${esc(why)}.</p>`,
+                `<p class="note">The prompt adds <code>${esc(opt)}</code>: ${esc(why)}.</p>`,
             )
             .join('');
           const count = picked.length === 1 ? '1 effect' : `${picked.length} effects`;
           $('count').textContent = count;
           $('barText').textContent = count;
-          $('out').textContent = request();
+          $('out').textContent = promptText();
           const slugs = picked.map((i) => items[i].slug);
           try {
             history.replaceState(
@@ -790,10 +790,10 @@
           render();
         });
         $('copy').addEventListener('click', () =>
-          copy(request(), 'Copied. Paste it to your agent.'),
+          copy(promptText(), 'Copied. Paste it to your agent.'),
         );
         $('barCopy').addEventListener('click', () =>
-          copy(request(), 'Copied. Paste it to your agent.'),
+          copy(promptText(), 'Copied. Paste it to your agent.'),
         );
         // In a frame, the address of the frame is not the address that people see.
         $('link').hidden = window.top !== window;
