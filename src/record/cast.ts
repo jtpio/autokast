@@ -628,15 +628,10 @@ export class Director implements Cast {
   goto(url: string, options: GotoOptions = {}): Promise<void> {
     return this.step(`goto(${describeText(url)})`, async () => {
       const target = new URL(url, this.page.url()).href;
-      const open = () => this.page.goto(target);
-      if (this.region === 'cut') {
-        await open();
-        return;
-      }
-      if (options.typing ?? this.browserFrame) {
+      if (this.region !== 'cut' && (options.typing ?? this.browserFrame)) {
         await this.typeAddress(target);
       }
-      await this.inRegion('cut', open, (t, end) => this.push({ type: 'cut', t, end }));
+      await this.load(options.cut, () => this.page.goto(target));
     });
   }
 
@@ -659,7 +654,7 @@ export class Director implements Cast {
         // The wait fails by itself when `open` fails first.
         opened.catch(() => {});
         await open();
-        return this.cutOut(async () => {
+        return this.load(options.cut, async () => {
           const page = await opened.catch((error: unknown) => {
             throw new Error(
               `No new tab opened within ${timeout} ms. The function of cast.newTab(fn) must ` +
@@ -668,7 +663,8 @@ export class Director implements Cast {
               { cause: error },
             );
           });
-          await this.browserTabs.open(page);
+          // The capture needs a moment to show another page.
+          await this.cutOut(() => this.browserTabs.open(page));
           await this.settle(page, timeout);
           return page;
         });
@@ -678,7 +674,7 @@ export class Director implements Cast {
       if (this.region !== 'cut' && (options.typing ?? this.browserFrame)) {
         await this.typeAddress(target);
       }
-      await this.cutOut(async () => {
+      await this.load(options.cut, async () => {
         await page.goto(target, { timeout });
         await this.settle(page, timeout);
       });
@@ -801,6 +797,13 @@ export class Director implements Cast {
   private async settle(page: Page, timeout: number): Promise<void> {
     await page.waitForLoadState('load', { timeout });
     await page.evaluate(settleAnimations, CAST_DEFAULTS.tabSettle).catch(() => 0);
+  }
+
+  /**
+   * Runs the load of a page: in a cut only when the script asks for it with `cut: true`.
+   */
+  private load<T>(cut: boolean | undefined, fn: () => Promise<T>): Promise<T> {
+    return cut ? this.cutOut(fn) : fn();
   }
 
   /**

@@ -136,9 +136,14 @@ A target is a Playwright locator, a selector, a point or a rectangle.
 Use `cast` for every action that the viewer must see. `cast.page` is the Playwright page, for
 waits and for reading state. Most calls take options: see [Call options](#call-options).
 
+autokast removes no time by itself: the video shows the waits of the app, such as page loads.
+To skip a wait, put it in `cut(fn)`, or pass `cut: true` to `goto` and `newTab` to remove the
+load of the page. The only exception is a tab change: the capture needs a moment to show
+another tab, and the video does not show that moment.
+
 Tabs are opt-in. A page that the app opens in a new tab stays out of the video, and the
 script continues on the same page. To show the new tab, wrap the action in `cast.newTab(fn)`:
-the video shows the tab without its load, and `cast.page` is then its page. The browser frame
+the video shows the tab and its load, and `cast.page` is then its page. The browser frame
 then shows a tab strip, and the cursor clicks it as a person does: `switchTab` clicks the tab,
 `closeTab` clicks its close button, and `newTab(url)` clicks the new tab button before it
 types the URL:
@@ -747,6 +752,7 @@ The last argument of a call is an object of options, for example
 | `showUrl`             | `duration`, `wait`    | `2000`, `true`                  | Time that the address bar stays large, and whether the call waits for the end.                                                                                                       |
 | `newTab`              | `typing`              | see the meaning                 | With a URL: `true` shows the URL as typed text in the address bar of the new tab. The default is `true` when the script selects the `browser` frame.                                 |
 | `newTab`              | `timeout`             | `timeout` option                | Time limit for the tab to open and load.                                                                                                                                             |
+| `goto`, `newTab`      | `cut`                 | `false`                         | `true` removes the load of the page from the video.                                                                                                                                  |
 | `caption`             | `duration`            | from the text                   | Time that the caption shows. The default is 1500 plus 55 for each character.                                                                                                         |
 | `caption`             | `wait`                | `false`                         | `true` waits for the end of the caption.                                                                                                                                             |
 | `caption`             | `highlight`           | `captions.highlight`            | Highlight color of this caption, for the `subtitles` style.                                                                                                                          |

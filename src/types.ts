@@ -585,6 +585,10 @@ export interface GotoOptions {
    * when the script selects the browser frame, false otherwise.
    */
   typing?: boolean;
+  /**
+   * Removes the load of the page from the video. Default: false, the video shows the load.
+   */
+  cut?: boolean;
 }
 
 export interface ShowUrlOptions {
@@ -608,6 +612,10 @@ export interface NewTabOptions {
    * Default: true when the script selects the browser frame, false otherwise.
    */
   typing?: boolean;
+  /**
+   * Removes the load of the page from the video. Default: false, the video shows the load.
+   */
+  cut?: boolean;
 }
 
 export interface SpotlightOptions {
@@ -661,8 +669,9 @@ export interface Cast {
   type(text: string, options?: TypeOptions): Promise<void>;
   press(keys: string, options?: { hold?: number }): Promise<void>;
   /**
-   * Opens a URL and removes the load from the video. With the browser frame
-   * (`render.frame.chrome: 'browser'`), the address bar first shows the URL as it is typed.
+   * Opens a URL. The video shows the load, unless `cut: true` removes it. With the browser
+   * frame (`render.frame.chrome: 'browser'`), the address bar first shows the URL as it is
+   * typed.
    */
   goto(url: string, options?: GotoOptions): Promise<void>;
   /**
@@ -675,8 +684,8 @@ export interface Cast {
    * Opens a new tab and continues in it: `cast.page` is then the page of that tab. With a
    * function, the page opens the tab (`fn` clicks a link with `target="_blank"`, for
    * example). With a URL, the tab opens empty, and the URL is typed in the address bar
-   * as with `cast.goto`. The load of the page is removed from the video. Resolves with
-   * the page of the new tab.
+   * as with `cast.goto`. The video shows the load of the page, unless `cut: true` removes
+   * it. Resolves with the page of the new tab.
    */
   newTab(open: string | (() => Promise<unknown>), options?: NewTabOptions): Promise<Page>;
   /**

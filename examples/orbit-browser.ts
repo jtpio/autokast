@@ -26,7 +26,7 @@ export default defineScreencast({
     const { page } = cast;
     const bar = (index: number) => page.getByTestId(`chart-bar-${index}`);
 
-    await cast.goto(`${ORBIT}/#analytics`);
+    await cast.goto(`${ORBIT}/#analytics`, { cut: true });
     await cast.cut(() => page.getByRole('heading', { name: 'Analytics' }).waitFor());
     // Enter the bar from above, so that no other tooltip flashes on the way.
     await cast.moveTo(bar(9), { position: { x: 0.5, y: -0.4 } });

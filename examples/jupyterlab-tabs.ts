@@ -29,7 +29,9 @@ export default defineScreencast({
     const switcher = lab.locator('[data-jp-item-name="interfaceSwitcher"]').getByRole('button');
 
     await cast.wait(500);
-    const notebook = await cast.newTab(() => cast.click(switcher, { afterClick: 0 }));
+    const notebook = await cast.newTab(() => cast.click(switcher, { afterClick: 0 }), {
+      cut: true,
+    });
     await cast.cut(async () => {
       await notebook.locator('.jp-Notebook .jp-Cell').first().waitFor();
       await notebook.locator('.jp-Notebook-ExecutionIndicator[data-status="idle"]').waitFor();
@@ -41,7 +43,7 @@ export default defineScreencast({
     await cast.switchTab(0);
     await cast.wait(1000);
 
-    const tree = await cast.newTab(`${BASE}/tree`);
+    const tree = await cast.newTab(`${BASE}/tree`, { cut: true });
     await cast.cut(() => tree.locator('.jp-DirListing-item').first().waitFor());
     await cast.hover(tree.locator('.jp-DirListing-item', { hasText: 'weather-report.ipynb' }), {
       hold: 900,
