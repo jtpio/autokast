@@ -64,7 +64,7 @@ An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
 | My own voice                 | `--voice-file`                                                  |
 | Music                        | `--music calm.mp3`                                              |
 | Click and key sounds         | `--sounds`                                                      |
-| Skip the waits               | `cast.cut(fn)`                                                  |
+| Skip the waits               | `cast.cut(fn)`, `cast.goto(url, { cut: true })`                 |
 | Fast forward                 | `cast.speed(3, fn)`                                             |
 | Hide private data            | `blur=[".email"]`                                               |
 | Browser tabs                 | `cast.newTab(fn)`                                               |

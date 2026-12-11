@@ -183,7 +183,7 @@ const SCENES = {
     'browser',
     'board',
     async (cast) => {
-      await cast.goto(`${BASE}/#analytics`, { typing: true });
+      await cast.goto(`${BASE}/#analytics`, { typing: true, cut: true });
       await cast.cut(() => ready(cast.page, 'analytics'));
       await cast.hover(cast.page.getByTestId('chart-bar-11'), { hold: 1200 });
     },
@@ -562,7 +562,11 @@ const SECTIONS: Section[] = [
     intro: 'Calls and options of the script that change what the video shows.',
     items: [],
     more: [
-      ['Skip the waits', 'The video does not show the time that the app loads.', ['cast.cut(fn)']],
+      [
+        'Skip the waits',
+        'The video does not show the time that the app loads.',
+        ['cast.cut(fn)', 'cast.goto(url, { cut: true })'],
+      ],
       ['Fast forward', 'A part of the video plays faster.', ['cast.speed(3, fn)']],
       ['Hide private data', 'A blur on some elements, for all the video.', ['blur=[".email"]']],
       ['Browser tabs', 'The cursor opens, selects and closes tabs.', ['cast.newTab(fn)']],

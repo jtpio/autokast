@@ -125,7 +125,7 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
           );
           await cast.closeTab(1);
           assert.ok(cast.page === home, 'cast.page is home');
-          const typed = await cast.newTab(`${server.url}/docs`);
+          const typed = await cast.newTab(`${server.url}/docs`, { cut: true });
           assert.equal(cast.tabs.length, 2);
           await cast.wait(300);
           cast.marker('typed');
@@ -171,8 +171,13 @@ for (const mode of ['realtime', 'frame-perfect'] as CaptureMode[]) {
       assert.equal(titles(2).at(-1), 'Docs ready');
       const urls = session.events.filter((e) => e.type === 'url').map((e) => e.url);
       assert.equal(urls.at(-1), `${server.url}/docs`);
-      // The load of each new tab is cut from the video.
-      assert.ok(session.events.filter((e) => e.type === 'cut').length >= 3);
+      // A short cut for each tab change, and a cut for the load that `cut: true` removes.
+      const cuts = session.events.filter((e) => e.type === 'cut');
+      assert.equal(cuts.length, 6);
+      const addresses = session.events.filter((e) => e.type === 'url');
+      const load = addresses[addresses.findIndex((e) => e.typing) + 1];
+      assert.equal(load.url, `${server.url}/docs`);
+      assert.ok(cuts.some((cut) => load.t >= cut.t && load.t <= cut.end));
 
       // With the browser frame, the cursor clicks the tab, the close button and the new
       // tab button above the page. The page gets no press there, and the cursor is an arrow.

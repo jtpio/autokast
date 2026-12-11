@@ -46,27 +46,29 @@ jupyter lab --no-browser --port 8888 --IdentityProvider.token='' --ServerApp.roo
 
 ## Known problems
 
-- **Kernel start.** After a new notebook opens, cut until the kernel is ready:
-  `await cast.cut(() => page.locator('.jp-Notebook-ExecutionIndicator[data-status="idle"]').waitFor())`.
+- **Waits.** The video shows the waits of JupyterLab (kernel start, cell runs, documents
+  that open). Put a wait in `cast.cut` only when the user asks to skip the waits.
+- **Kernel start.** After a new notebook opens, wait until the kernel is ready:
+  `await page.locator('.jp-Notebook-ExecutionIndicator[data-status="idle"]').waitFor()`.
 - **Kernel time.** In frame-perfect mode, the kernel runs in real time, but the page clock
   runs 3 to 4 times slower. A cell that takes 2 s finishes after about half a second of
-  video. To show a running cell, make it run longer, and cut the wait for its end.
-- **Cell output.** After `Shift+Enter`, cut until the output exists, for example
+  video. To show a running cell, make it run longer, and wait for its end.
+- **Cell output.** After `Shift+Enter`, wait until the output exists, for example
   `page.locator('.jp-OutputArea-output img').waitFor()`. The idle indicator can still show
   the earlier idle state for a moment.
-- **A document that opens** shows a blank panel or a spinner first. Pass `{ afterClick: 0 }`
-  to the click, then cut until the content is there and `.jp-Spinner` is detached.
+- **A document that opens** shows a blank panel or a spinner first. Wait until the content
+  is there and `.jp-Spinner` is detached. To skip the waits, pass `{ afterClick: 0 }` to the
+  click and do this wait in `cast.cut`.
 - **Cell toolbar.** The toolbar of the active cell covers the right end of its editor. Click
   an editor at `position: { x: 0.75, y: 0.5 }` or further left.
 - **Figures.** Keep them small enough for the viewport, for example `figsize=(9, 3.2)` at
   1280x720. A trailing `;` on the last line hides the text representation of a plot call.
-- **Theme change.** It shows the splash screen for a moment. Cut it:
+- **Theme change.** It shows the splash screen for a moment. Wait for its end (in
+  `cast.cut` when the user asks to skip the waits):
 
   ```ts
-  await cast.cut(async () => {
-    await page.locator('body[data-jp-theme-light="false"]').waitFor({ state: 'attached' });
-    await page.locator('#jupyterlab-splash').waitFor({ state: 'detached' });
-  });
+  await page.locator('body[data-jp-theme-light="false"]').waitFor({ state: 'attached' });
+  await page.locator('#jupyterlab-splash').waitFor({ state: 'detached' });
   ```
 
   `body` needs `{ state: 'attached' }`: Playwright does not see it as visible. In the command
@@ -90,7 +92,8 @@ jupyter lab --no-browser --port 8888 --IdentityProvider.token='' --ServerApp.roo
 - The kernel indicator shows `idle` before the kernel exists. Wait for the output, not for
   the indicator.
 - The first kernel start loads Pyodide, and each first import loads its package: several
-  seconds each. Cut these waits.
+  seconds each. Warm the cache to make them short (next point). Cut them only when the user
+  asks to skip the waits.
 - Each recording uses a new browser profile with an empty cache. To make the recorded part
   fast, warm the cache in `setup` on the same page: start a Console from the launcher, run
   the imports the video needs, wait for the output, then load `/lab/index.html?reset` again.

@@ -109,15 +109,15 @@ elements fails, so narrow it.
 | `cast.scrollTo(target)` / `cast.scroll({ y: 400 }, { at: target })` | Smooth scroll. Targets off screen scroll into view by themselves before an action.                                                                                                                                                                                                              |
 | `cast.type(text, { into: target })`                                 | Human typing. Multi-line code keeps its indentation, also in editors that indent by themselves.                                                                                                                                                                                                 |
 | `cast.press('Shift+Enter')`                                         | Key combination (Playwright key names).                                                                                                                                                                                                                                                         |
-| `cast.goto(url)`                                                    | Opens a URL and removes the load from the video. With the browser frame, the address bar first shows the URL as typed text.                                                                                                                                                                     |
+| `cast.goto(url)`                                                    | Opens a URL. The video shows the load; `{ cut: true }` removes it. With the browser frame, the address bar first shows the URL as typed text.                                                                                                                                                   |
 | `cast.showUrl({ duration })`                                        | Browser frame only: makes the address bar larger for a moment (default 2 s), so that the viewer can read the URL.                                                                                                                                                                               |
-| `cast.newTab(fn)` / `cast.newTab(url)`                              | Opens a tab and continues in it: `fn` makes the page open it (a click on a `target="_blank"` link), or the cursor clicks the new tab button and the URL is typed in the address bar. Removes the load from the video. Resolves with the page of the tab.                                        |
+| `cast.newTab(fn)` / `cast.newTab(url)`                              | Opens a tab and continues in it: `fn` makes the page open it (a click on a `target="_blank"` link), or the cursor clicks the new tab button and the URL is typed in the address bar. The video shows the load; `{ cut: true }` removes it. Resolves with the page of the tab.                   |
 | `cast.switchTab(0)` / `cast.closeTab()`                             | The cursor clicks a tab (its position in the tab strip, or its page), or the close button of a tab (default: the active one; the tab that was active before it is then active). `cast.tabs` lists the pages of the tabs.                                                                        |
 | `cast.zoomTo(target, { level, scale, padding, follow })`            | Frames a target. `level` is a named zoom level (`wide`, `medium`, `close`), `scale` a number; with neither, the target plus `padding` fills the view. `follow` is `off`, `edge` or `cursor`. The next action overlaps the move; `wait: true` waits for its end.                                 |
 | `cast.zoom(level)`                                                  | Zooms on the cursor, to a level name or a number, and the camera then travels with the cursor. Use it to guide the eye across the interface without a fixed target.                                                                                                                             |
 | `cast.zoomOut()`                                                    | Back to the full view.                                                                                                                                                                                                                                                                          |
 | `cast.wait(ms)`                                                     | Hold the shot.                                                                                                                                                                                                                                                                                  |
-| `cast.cut(fn)`                                                      | Run `fn` and remove that time from the video.                                                                                                                                                                                                                                                   |
+| `cast.cut(fn)`                                                      | Run `fn` and remove that time from the video. Only when the user asks for it.                                                                                                                                                                                                                   |
 | `cast.speed(rate, fn)`                                              | Run `fn` and play that time `rate` times faster.                                                                                                                                                                                                                                                |
 | `cast.spotlight(target, { duration, padding, radius })`             | Dims the page around the target for `duration` (default 2 s), to point at one element without a zoom. `padding` and `radius` shape the lit area; `wait: true` waits for the end.                                                                                                                |
 | `cast.caption(text, { duration, highlight })`                       | Optional caption on the backdrop below the window (above it with `captions.position`). `**` around words gives them the emphasis. Use only when asked for text in the video. The `captions.style` render option shows the captions as animated subtitles (see "Vertical videos and subtitles"). |
@@ -127,7 +127,7 @@ Most calls take more options, such as `duration`, `wait` or `timeout`: see "Call
 the README.
 
 `cast.page` is the Playwright page. Use it to wait and to read state
-(`await cast.cut(() => page.getByText('Done').waitFor())`). Never click, type or scroll through
+(`await page.getByText('Done').waitFor()`). Never click, type or scroll through
 `cast.page` inside `run`: the page would change but the cursor in the video would not move.
 
 ## Direction
@@ -173,17 +173,22 @@ moment has motion or something new to read.
 - No dead time. Do not put `cast.wait` between actions: the built-in pauses after a click or
   a key are enough. Use `cast.wait` only to hold on a result. A video that feels slow has too
   many waits.
-- Hide every wait for the app: `await cast.cut(() => locator.waitFor())` for page loads,
-  kernels, network. Pass `{ afterClick: 0 }` to the click before a `cut`, so that no loading
-  state shows.
+- Cut only when the user asks for it. autokast removes no time by itself, and the video shows
+  the waits for the app (page loads, kernels, network) as they are: wait with
+  `await locator.waitFor()` before the next action. When the user asks to skip the waits
+  ("Skip the waits" in the menu) or to cut a part, wrap the wait:
+  `await cast.cut(() => locator.waitFor())`, and pass `{ afterClick: 0 }` to the click before
+  the cut, so that no loading state shows.
 - Typing runs at about 16 characters per second. For code, use `typing: { delay: 30 }` (about
   25 characters per second) and keep cells short; 40 seconds of typing in a one-minute video
   is too much.
-- To show another URL, call `cast.goto(url)`: it opens the page and removes the load from
-  the video. Then cut the wait for the content: `await cast.cut(() => locator.waitFor())`.
-  For a click that reloads the page, start `const loaded = page.waitForEvent('load')` before
-  the click and `await loaded` inside the cut. A camera move continues across a cut, so go to
-  the full view first with `cast.zoomOut({ wait: true })`.
+- To show another URL, call `cast.goto(url)`: it opens the page, and the video shows the
+  load. Then wait for the content: `await locator.waitFor()`. To skip the waits, pass
+  `{ cut: true }` to remove the load, and cut the wait for the content:
+  `await cast.cut(() => locator.waitFor())`. For a click that reloads the page, start
+  `const loaded = page.waitForEvent('load')` before the click and `await loaded` inside the
+  cut. A camera move continues across a cut, so go to the full view first with
+  `cast.zoomOut({ wait: true })`.
 - When the URL is part of the story, set `render: { frame: { chrome: 'browser' } }`. The
   address bar follows the page, and `cast.goto` shows the URL as typed text, in a larger
   field, before the page opens. When the page changes its own URL (a redirect, a new query),
@@ -192,9 +197,10 @@ moment has motion or something new to read.
 - A page that the app opens in a new tab stays out of the video unless the action is wrapped
   in `cast.newTab(fn)`:
   `const docs = await cast.newTab(() => cast.click(link))`. The video shows the new tab and
-  cuts its load, and `cast.page` is then `docs`. Then cut the wait for the content, as after
-  `cast.goto`. A locator of a page that is not in the active tab fails: make targets from
-  `cast.page`, not from a `page` variable of an earlier tab.
+  its load, and `cast.page` is then `docs`. Then wait for the content, as after `cast.goto`.
+  To skip the waits, pass `{ cut: true }` as the second argument of `cast.newTab`. A locator
+  of a page that is not in the active tab fails: make targets from `cast.page`, not from a
+  `page` variable of an earlier tab.
 - With the browser frame, a tab strip shows the tabs, and the cursor clicks it as a person
   does: `cast.switchTab(0)` clicks the first tab, `cast.closeTab()` clicks the close button
   of the active tab, and `cast.newTab(url)` clicks the new tab button, then types the URL.
@@ -344,7 +350,8 @@ Read the contact sheet and check:
 - The first and last tiles show the full view, with no loading state and no leftover dialog.
 - In each zoomed tile, the target is inside the view and its text is large enough to read.
 - The cursor is on the control that the timeline says was clicked.
-- No tile shows a spinner, an empty panel or a half-loaded page (add a `cut` around the wait).
+- When the user asked to skip the waits: no tile shows a spinner, an empty panel or a
+  half-loaded page (add a `cut` around the wait). Otherwise these tiles are correct.
 - Add up the `wait` and `hold` times in the timeline. More than about a fifth of the video is
   too slow: trim them. A result that the viewer cannot read in time needs a longer hold.
 - Total length matches the storyboard.
@@ -441,7 +448,7 @@ Rules for `frame-perfect`:
 | ----------------------------------------- | --------------------------------------------------------------------------------------- |
 | `strict mode violation`                   | The locator matches several elements. Narrow it or use `.first()`.                      |
 | `intercepts pointer events`               | Something covers the target (dialog, toast). Close it or wait.                          |
-| Timeout on a Cast call                    | The target is not visible. Look at `error.png`. Wait for it inside `cast.cut`.          |
+| Timeout on a Cast call                    | The target is not visible. Look at `error.png`. Wait for it before the call.            |
 | Cursor does not move but the page changes | The script uses `page.click` or `page.keyboard`. Use `cast`.                            |
 | Blurry text when zoomed                   | Record with the `deviceScaleFactor` that the warning gives, or lower the zoom scale.    |
 | Choppy scroll, drag or page animation     | The page paints slowly on this machine. Record with `--set capture.mode=frame-perfect`. |

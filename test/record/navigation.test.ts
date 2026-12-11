@@ -86,7 +86,7 @@ it('keeps capturing frames and cursor styles across navigations', async () => {
   assert.ok(urls[1].t <= marks.same && urls[2].t <= marks.cross);
 });
 
-it('goto opens a URL in a cut, and types it for the browser frame', async () => {
+it('goto shows the load, cuts it with cut: true, and types the URL for the browser frame', async () => {
   const run = (chrome: 'none' | 'browser') =>
     record(
       {
@@ -99,11 +99,12 @@ it('goto opens a URL in a cut, and types it for the browser frame', async () => 
         await cast.goto('/two');
         await cast.showUrl({ duration: 300 });
         await cast.cut(() => cast.goto(`${first.url}/`));
+        await cast.goto('/two', { cut: true });
       },
     );
   const typed = (await run('browser')).session.events;
   const urls = typed.filter((event) => event.type === 'url');
-  // The typed address, then the address of the page that opened.
+  // Each typed address, then the address of the page that opened.
   assert.deepEqual(
     urls.map((event) => [event.url, Boolean(event.typing), event.show]),
     [
@@ -112,14 +113,21 @@ it('goto opens a URL in a cut, and types it for the browser frame', async () => 
       [`${first.url}/two`, false, undefined],
       [`${first.url}/two`, false, 300],
       [`${first.url}/`, false, undefined],
+      [`${first.url}/two`, true, undefined],
+      [`${first.url}/two`, false, undefined],
     ],
   );
   const two = urls[1];
   assert.ok(two.typing! > 300, `typing ${two.typing}`);
+  assert.ok(urls[2].t >= two.t + two.typing!, 'the page opens after the typing');
+  // The first goto has no cut: the cuts are the cast.cut call and the goto with cut: true.
   const cuts = typed.filter((event) => event.type === 'cut');
   assert.equal(cuts.length, 2);
-  assert.ok(cuts[0].t >= two.t + two.typing!, 'the page opens after the typing');
-  assert.ok(urls[2].t >= cuts[0].t && urls[2].t <= cuts[0].end);
+  assert.ok(cuts[0].t > urls[3].t, 'no cut before cast.cut');
+  assert.ok(urls[4].t >= cuts[0].t && urls[4].t <= cuts[0].end);
+  const again = urls[5];
+  assert.ok(cuts[1].t >= again.t + again.typing!, 'the cut starts after the typing');
+  assert.ok(urls[6].t >= cuts[1].t && urls[6].t <= cuts[1].end);
   const plain = (await run('none')).session.events;
   assert.ok(plain.every((event) => event.type !== 'url' || (!event.typing && !event.show)));
   assert.equal(plain.filter((event) => event.type === 'cut').length, 2);
