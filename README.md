@@ -2,6 +2,9 @@
 
 Automated, polished screencasts of web apps. Built for agents.
 
+**[Open the screencast menu →](https://jtpio.github.io/autokast/)** Each effect is a short
+clip. Pick the effects that you want, and the menu writes the request for your agent.
+
 https://github.com/user-attachments/assets/086be325-b794-4391-9ec5-87e619862c43
 
 You write a short script that says what happens on the page and where the camera looks.
@@ -79,6 +82,14 @@ Then ask for the video:
 
 The agent explores the app, writes the script, records it, checks the result on still images
 and renders the video.
+
+Make the video your own: choose the look, the camera, the cursor, the captions and more. The
+**[screencast menu](https://jtpio.github.io/autokast/)** shows each effect as a short clip, and
+writes the request to paste to your agent. You can also ask for the effects by name:
+
+> Use the **studio** look and a **spring landing**. Show **subtitles** and add **a voice**.
+
+The address of the menu keeps your choices. Bookmark it to use the same effects again.
 
 ## Write a script
 
@@ -769,6 +780,7 @@ npm test
 node src/cli.ts record examples/orbit-board.ts   # runs from source
 npm run docs:backdrops                           # draws the backdrop images of this page again
 npm run docs:looks                               # makes the video of the looks again, from that recording
+npm run docs:menu                                # builds the screencast menu with its clips, in out/menu
 ```
 
 See [RELEASE.md](RELEASE.md) for the release steps.

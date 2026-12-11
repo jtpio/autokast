@@ -48,6 +48,7 @@
     "format:check": "prettier --check .",
     "docs:backdrops": "node docs/backdrops.ts",
     "docs:looks": "node docs/looks.ts",
+    "docs:menu": "node docs/menu.ts",
     "prepublishOnly": "npm run build"
   },
   "engines": {
