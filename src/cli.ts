@@ -264,6 +264,7 @@ async function commandRecord(positionals: string[], flags: Flags): Promise<void>
   console.log(
     `Session: ${recorded.dir} (${seconds}s, ${frames.length} frames, captured at ${deviceScaleFactor}x)`,
   );
+  for (const warning of recorded.warnings) console.error(`autokast: warning: ${warning}`);
   if (flags['no-render']) {
     return;
   }

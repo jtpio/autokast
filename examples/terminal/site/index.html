@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tasks</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <h1>Today</h1>
+        <span class="count" id="count"></span>
+      </header>
+      <ul class="tasks" id="tasks"></ul>
+      <form class="add" id="add">
+        <input id="title" placeholder="Add a task" autocomplete="off" />
+        <button type="submit">Add</button>
+      </form>
+    </main>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

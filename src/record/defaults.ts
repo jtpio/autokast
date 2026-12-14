@@ -7,8 +7,11 @@ import type {
   RecordOptions,
   RenderOptions,
   Size,
+  TerminalOptions,
   TypingOptions,
 } from '../types.ts';
+import { resolveTheme } from '../terminal/page.ts';
+import type { ResolvedTerminal } from '../terminal/session.ts';
 import { hashString } from './random.ts';
 
 /**
@@ -31,6 +34,15 @@ export const DEFAULTS = {
   },
   scrollBehavior: 'smooth',
   timeout: 10_000,
+  terminal: {
+    side: 'left',
+    size: 0.5,
+    fontFamily:
+      'ui-monospace, "SF Mono", Menlo, Consolas, "Cascadia Mono", "DejaVu Sans Mono", ' +
+      '"Liberation Mono", monospace',
+    lineHeight: 1,
+    padding: 12,
+  },
 } as const;
 
 /**
@@ -85,6 +97,7 @@ export interface ResolvedOptions {
   scrollBehavior: 'smooth' | 'instant';
   timeout: number;
   seed: number;
+  terminal?: ResolvedTerminal;
   render?: RenderOptions;
 }
 
@@ -92,6 +105,69 @@ function check(condition: boolean, message: string): void {
   if (!condition) {
     throw new Error(`Invalid record options: ${message}`);
   }
+}
+
+function resolveTerminal(
+  options: TerminalOptions,
+  colorScheme?: 'light' | 'dark',
+): ResolvedTerminal {
+  const { command, replay } = options;
+  const terminal = { ...DEFAULTS.terminal, ...options };
+  const env: Record<string, string> = {};
+  const variables = {
+    ...process.env,
+    TERM: 'xterm-256color',
+    COLORTERM: 'truecolor',
+    ...options.env,
+  };
+  for (const [name, value] of Object.entries(variables)) {
+    if (value !== undefined) {
+      env[name] = String(value);
+    }
+  }
+  check(
+    command === undefined ||
+      (typeof command === 'string' && command.trim() !== '') ||
+      (Array.isArray(command) &&
+        command.length > 0 &&
+        command.every((part) => typeof part === 'string')),
+    `terminal.command must be a command line or a list of a program and its arguments, ` +
+      `got ${JSON.stringify(command)}`,
+  );
+  check(
+    replay === undefined || (typeof replay === 'string' && replay.trim() !== ''),
+    `terminal.replay must be the path of an asciicast file, got ${JSON.stringify(replay)}`,
+  );
+  check(
+    ['left', 'right', 'top', 'bottom'].includes(terminal.side),
+    `terminal.side must be "left", "right", "top" or "bottom", got ${JSON.stringify(terminal.side)}`,
+  );
+  check(
+    terminal.size >= 0.1 && terminal.size <= 0.9,
+    `terminal.size must be from 0.1 to 0.9, got ${terminal.size}`,
+  );
+  check(
+    terminal.fontSize === undefined || terminal.fontSize > 0,
+    `terminal.fontSize must be above 0, got ${terminal.fontSize}`,
+  );
+  check(
+    terminal.lineHeight >= 1,
+    `terminal.lineHeight must be 1 or more, got ${terminal.lineHeight}`,
+  );
+  check(terminal.padding >= 0, `terminal.padding must not be negative, got ${terminal.padding}`);
+  return {
+    command,
+    cwd: path.resolve(options.cwd ?? '.'),
+    env,
+    replay: replay === undefined ? undefined : path.resolve(replay),
+    side: terminal.side,
+    size: terminal.size,
+    fontSize: terminal.fontSize,
+    fontFamily: terminal.fontFamily,
+    lineHeight: terminal.lineHeight,
+    padding: terminal.padding,
+    theme: resolveTheme(options.theme, colorScheme),
+  };
 }
 
 /**
@@ -159,6 +235,7 @@ export function resolveOptions(options: RecordOptions = {}): ResolvedOptions {
     scrollBehavior: options.scrollBehavior ?? DEFAULTS.scrollBehavior,
     timeout,
     seed: options.seed ?? hashString(name),
+    terminal: options.terminal ? resolveTerminal(options.terminal, options.colorScheme) : undefined,
     render: vertical ? { vertical: true, ...options.render } : options.render,
   };
 }

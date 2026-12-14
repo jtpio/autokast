@@ -33,6 +33,7 @@ import type {
   Size,
   SpotlightOptions,
   Target,
+  Terminal,
   TimelineEvent,
   TypeOptions,
   UnderlineOptions,
@@ -59,6 +60,7 @@ import {
 import type { Pace } from './pace.ts';
 import { createRandom, type Random } from './random.ts';
 import { hitCheck, planScroll, scrollIdle, type Block, type ScrollPlan } from './scroll.ts';
+import { castTerminal } from '../terminal/session.ts';
 import type { Tabs } from './tabs.ts';
 import type { Timeline } from './timeline.ts';
 
@@ -112,6 +114,7 @@ export interface DirectorContext {
    * The speech of the captions, when its length is known before the recording.
    */
   speech?: Speech;
+  terminal?: Terminal;
 }
 
 function isPoint(target: Target): target is Point | Rect {
@@ -257,8 +260,11 @@ export class Director implements Cast {
    */
   private onStrip = false;
   private frameMove = false;
+  private readonly castTerminal?: Terminal;
 
   constructor(context: DirectorContext) {
+    this.castTerminal =
+      context.terminal && castTerminal(context.terminal, (call, action) => this.step(call, action));
     this.browserTabs = context.tabs;
     this.options = context.options;
     this.timeline = context.timeline;
@@ -279,6 +285,16 @@ export class Director implements Cast {
 
   get tabs(): Page[] {
     return this.browserTabs.pages;
+  }
+
+  get terminal(): Terminal {
+    if (!this.castTerminal) {
+      throw new Error(
+        `cast.terminal needs the terminal option of the script, for example ` +
+          `terminal: { command: 'bash' }.`,
+      );
+    }
+    return this.castTerminal;
   }
 
   /**

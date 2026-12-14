@@ -1,0 +1,4 @@
+x Review the pull request
+Write the release notes
+Record the demo
+Plan the next sprint
