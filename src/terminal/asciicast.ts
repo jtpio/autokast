@@ -1,12 +1,17 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
 /**
- * One event of a terminal recording: output of the program (`o`) or input of the user
- * (`i`), at `t` milliseconds after the program started.
+ * Label of the marker at the start of the video: what comes before it is from `setup`.
+ */
+export const START_MARKER = 'autokast:start';
+
+/**
+ * One event of a terminal recording: output of the program (`o`), input of the user (`i`)
+ * or a marker with its label (`m`), at `t` milliseconds after the program started.
  */
 export interface CastEvent {
   t: number;
-  type: 'o' | 'i';
+  type: 'o' | 'i' | 'm';
   data: string;
 }
 
@@ -21,7 +26,7 @@ export interface CastFile {
 
 /**
  * Parses an asciicast file, version 2 (absolute times) or 3 (time since the event before).
- * Events other than output and input, such as markers and resizes, are ignored.
+ * Events other than output, input and markers, such as resizes, are ignored.
  */
 export function parseCast(text: string, file = 'the asciicast file'): CastFile {
   const lines = text.split('\n').filter((line) => line.trim() && !line.startsWith('#'));
@@ -57,7 +62,7 @@ export function parseCast(text: string, file = 'the asciicast file'): CastFile {
     }
     const [time, type, data] = event as [number, unknown, unknown];
     clock = version === 3 ? clock + time * 1000 : time * 1000;
-    if ((type === 'o' || type === 'i') && typeof data === 'string') {
+    if ((type === 'o' || type === 'i' || type === 'm') && typeof data === 'string') {
       events.push({ t: clock, type, data });
     }
   }

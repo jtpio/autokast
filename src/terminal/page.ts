@@ -38,11 +38,12 @@ export interface PageConfig {
 
 /**
  * A message from the terminal page: the terminal is ready, or it has input for the program.
+ * `id` names one load of the page.
  * `user` is false for the reports that the terminal sends by itself, such as its answer to
  * a query of the program, a mouse report or a focus report.
  */
 export type PageMessage =
-  | { type: 'ready'; cols: number; rows: number }
+  | { type: 'ready'; id: string; cols: number; rows: number }
   | { type: 'data'; data: string; user: boolean; binary?: boolean };
 
 const THEMES: Record<'dark' | 'light', TerminalTheme> = {
@@ -211,9 +212,10 @@ function boot(config: PageConfig, api: string, id: string): void {
     send({ type: 'data', data, user });
   });
   term.onBinary((data) => send({ type: 'data', data, user: false, binary: true }));
-  globals[api] = { term };
+  const load = Math.random().toString(36).slice(2);
+  globals[api] = { term, id: load };
   term.focus();
-  send({ type: 'ready', cols: term.cols, rows: term.rows });
+  send({ type: 'ready', id: load, cols: term.cols, rows: term.rows });
 }
 
 function escapeHtml(text: string): string {
@@ -271,15 +273,22 @@ ${config.split ? `<iframe id="${APP_ID}" src="${escapeHtml(config.split.url)}"><
 </html>`;
 }
 
+interface PageWriter {
+  id: string;
+  term: { write(data: string, done: () => void): void };
+}
+
 /**
- * In-page: writes program output to the terminal. False when the page has no terminal.
+ * In-page: writes program output to the terminal, and resolves once the screen has it.
+ * False when the page has no terminal, or is not the load `id`: a write that was on its
+ * way to a page that loaded again must not show in the new page.
  */
-export function writeOutput(args: { api: string; data: string }): boolean {
-  const term = (window as unknown as Record<string, { term?: { write(data: string): void } }>)[
-    args.api
-  ]?.term;
-  term?.write(args.data);
-  return !!term;
+export function writeOutput(args: { api: string; id: string; data: string }): Promise<boolean> {
+  const writer = (window as unknown as Record<string, PageWriter | undefined>)[args.api];
+  if (writer?.id !== args.id) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => writer.term.write(args.data, () => resolve(true)));
 }
 
 /**

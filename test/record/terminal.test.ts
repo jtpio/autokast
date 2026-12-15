@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -7,14 +7,16 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { resolveOptions } from '../../src/record/defaults.ts';
 import { record } from '../../src/record/index.ts';
-import { parseCast } from '../../src/terminal/asciicast.ts';
+import { START_MARKER, parseCast } from '../../src/terminal/asciicast.ts';
 import type { Cast, RecordOptions, Session } from '../../src/types.ts';
 import { serve, type TestServer } from './helpers.ts';
 
 const SHELL: RecordOptions['terminal'] = { command: ['sh'], env: { PS1: 'ready$ ' } };
 const PACING = { startDelay: 100, endDelay: 100 };
+// The button also sends input for the program, as a page that is not the terminal can try.
 const APP = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
-<button id="add" style="margin:40px" onclick="this.textContent = 'Added'">Add</button>
+<button id="add" style="margin:40px" onclick="this.textContent = 'Added';
+  window.__autokastTerminalMessage({ type: 'data', data: 'echo from-frame\\n', user: true })">Add</button>
 </body></html>`;
 
 let dir: string;
@@ -84,6 +86,80 @@ describe('terminal', () => {
     assert.equal(input.join(''), 'echo "sum: $((6 * 7))"\rexit 3\n');
     const output = cast.events.filter((event) => event.type === 'o').map((event) => event.data);
     assert.match(output.join(''), /sum: 42\r\n/);
+    // The marker of the start of the video comes after the prompt that `setup` waits for.
+    const markers = cast.events.filter((event) => event.type === 'm');
+    assert.deepEqual(
+      markers.map((event) => event.data),
+      [START_MARKER],
+    );
+    assert.ok(markers[0].t > cast.events.find((event) => event.type === 'o')!.t);
+  });
+
+  it('gives the exit code of a shell to a program that a signal stopped', async () => {
+    let code = -1;
+    await record(
+      { sessionDir: path.join(dir, 'signal'), terminal: SHELL, pacing: PACING },
+      async ({ terminal }) => {
+        terminal.write('kill -9 $$\n');
+        code = await terminal.waitForExit();
+      },
+    );
+    assert.equal(code, 137);
+  });
+
+  it('shows all the output of a program that writes faster than the terminal shows', async () => {
+    let screen = '';
+    await record(
+      {
+        sessionDir: path.join(dir, 'fast'),
+        viewport: { width: 640, height: 360 },
+        terminal: SHELL,
+        pacing: PACING,
+      },
+      async ({ terminal }) => {
+        terminal.write('seq 1 400000; echo end-$((40 + 2))\n');
+        await terminal.waitForText('end-42', { timeout: 60_000 });
+        screen = await terminal.text();
+      },
+    );
+    assert.match(screen, /399999\n400000\nend-42\nready\$$/);
+  });
+
+  it('plays a file without a start marker from the start of the video', async () => {
+    const file = path.join(dir, 'other.cast');
+    await writeFile(
+      file,
+      ['{"version":2,"width":60,"height":12}', '[0.2,"o","first\\r\\n"]', '[2,"o","second"]'].join(
+        '\n',
+      ),
+    );
+    const options: RecordOptions = {
+      sessionDir: path.join(dir, 'other'),
+      viewport: { width: 640, height: 360 },
+      capture: { mode: 'frame-perfect' },
+      terminal: { replay: file },
+      pacing: PACING,
+    };
+    let start = 'not read';
+    const { session } = await record(options, async ({ terminal }) => {
+      start = await terminal.text();
+      // The time limit is in the time of the video, which the page clock makes slow.
+      await terminal.waitForText('second', { timeout: 2400 });
+    });
+    assert.equal(start, '');
+    const wait = length(session, 'terminal.waitForText("second")');
+    assert.ok(wait > 1700 && wait < 2300, `${wait} ms`);
+
+    await assert.rejects(
+      record(
+        options,
+        async () => {},
+        async ({ terminal }) => {
+          await terminal!.waitForText('first', { timeout: 300 });
+        },
+      ),
+      /has no start marker, so it starts with the video/,
+    );
   });
 
   it('plays a recording with the script that made it, and tells a different input', async () => {
@@ -244,13 +320,19 @@ describe('terminal beside a page', () => {
 
   before(async () => {
     app = await serve({ '/': APP });
-    // A server that refuses frames, as Django does by default.
+    // A server that refuses frames, as Django does by default, and that sends its first
+    // page to another address.
     strict = http.createServer((request, response) => {
-      response.writeHead(200, {
+      const headers = {
         'content-type': 'text/html',
         'x-frame-options': 'DENY',
-        'content-security-policy': "frame-ancestors 'none'",
-      });
+        'content-security-policy': "img-src *; frame-ancestors 'none', frame-ancestors 'none'",
+      };
+      if (request.url === '/') {
+        response.writeHead(302, { ...headers, location: '/app' }).end();
+        return;
+      }
+      response.writeHead(200, headers);
       response.end(APP);
     });
     await new Promise<void>((resolve) => strict.listen(0, resolve));
@@ -267,6 +349,7 @@ describe('terminal beside a page', () => {
     let pane = { x: 0, y: 0, width: 0, height: 0 };
     let label = '';
     let screen = '';
+    let binding = '';
     const { session } = await record(
       {
         url: app.url,
@@ -279,6 +362,11 @@ describe('terminal beside a page', () => {
         const { terminal } = cast;
         pane = (await terminal.locator.boundingBox())!;
         button = (await terminal.app.locator('#add').boundingBox())!;
+        binding = await terminal.app
+          .locator('body')
+          .evaluate(
+            () => typeof (window as unknown as Record<string, unknown>).__autokastTerminalMessage,
+          );
         await cast.type('echo first\n');
         await cast.click(terminal.app.locator('#add'));
         label = await terminal.app.locator('#add').innerText();
@@ -289,6 +377,7 @@ describe('terminal beside a page', () => {
       },
     );
     assert.deepEqual(pane, { x: 600, y: 0, width: 400, height: 500 });
+    assert.equal(binding, 'function');
     const urls = session.events.flatMap((event) => (event.type === 'url' ? [event.url] : []));
     assert.deepEqual(urls, [app.url]);
     assert.ok(button.x >= 40 && button.x + button.width < 600, JSON.stringify(button));
@@ -328,6 +417,8 @@ describe('terminal beside a page', () => {
 
   it('shows a page whose server refuses frames', async () => {
     let label = '';
+    let address = '';
+    let screen = '';
     await record(
       {
         url: strictUrl,
@@ -336,11 +427,18 @@ describe('terminal beside a page', () => {
         pacing: PACING,
       },
       async (cast) => {
-        await cast.click(cast.terminal.app.locator('#add'));
-        label = await cast.terminal.app.locator('#add').innerText();
+        const { terminal } = cast;
+        await terminal.waitForText('ready$');
+        screen = await terminal.text();
+        await cast.click(terminal.app.locator('#add'));
+        label = await terminal.app.locator('#add').innerText();
+        address = await terminal.app.locator('body').evaluate(() => location.pathname);
       },
     );
     assert.equal(label, 'Added');
+    assert.equal(address, '/app');
+    // The page loaded two times: the terminal shows the output of the program one time.
+    assert.equal(screen, 'ready$');
   });
 
   it('tells when the page does not load', async () => {

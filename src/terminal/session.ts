@@ -1,4 +1,4 @@
-import type { BrowserContext, FrameLocator, Locator, Page, Route } from 'playwright';
+import type { BrowserContext, Frame, FrameLocator, Locator, Page, Route } from 'playwright';
 import type { Pace } from '../record/pace.ts';
 import { sleep } from '../record/timeline.ts';
 import type {
@@ -10,7 +10,7 @@ import type {
   TerminalWaitOptions,
   TimelineEvent,
 } from '../types.ts';
-import { readCast, writeCast, type CastEvent } from './asciicast.ts';
+import { START_MARKER, readCast, writeCast, type CastEvent } from './asciicast.ts';
 import {
   APP_ID,
   findText,
@@ -35,6 +35,12 @@ const READY_TIMEOUT = 15_000;
 const POLL = 50;
 const IDLE = 1000;
 const SCREEN_TAIL = 12;
+/**
+ * Output that waits to show, in characters: above the first, the program stops until the
+ * terminal is below the second.
+ */
+const HIGH_WATER = 1 << 20;
+const LOW_WATER = 1 << 16;
 const IDLE_HINT =
   ' (a program that blinks or animates while it waits is never idle: wait for a text)';
 
@@ -123,11 +129,18 @@ export function allowFrame(headers: Record<string, string>): Record<string, stri
       continue;
     }
     if (key === 'content-security-policy') {
+      // The value can have more than one policy, with commas between them.
       const kept = value
-        .split(';')
-        .filter((directive) => !/^\s*frame-ancestors\b/i.test(directive))
-        .join(';');
-      if (kept.trim()) {
+        .split(',')
+        .map((policy) =>
+          policy
+            .split(';')
+            .filter((directive) => !/^\s*frame-ancestors\b/i.test(directive))
+            .join(';'),
+        )
+        .filter((policy) => policy.trim())
+        .join(',');
+      if (kept) {
         result[name] = kept;
       }
       continue;
@@ -162,6 +175,8 @@ export class TerminalSession implements Terminal {
   private ready?: { resolve: () => void; reject: (error: unknown) => void };
   private attached = false;
   private generation = 0;
+  private load = '';
+  private throttled = false;
   private history = '';
   private pending = '';
   private flushing = false;
@@ -177,6 +192,7 @@ export class TerminalSession implements Terminal {
   private anchor = { real: 0, clock: 0 };
   private lastDue = 0;
   private queue: Array<{ due: number; chunk: string }> = [];
+  private queued = 0;
   private draining = false;
 
   private constructor(
@@ -218,8 +234,8 @@ export class TerminalSession implements Terminal {
         ? { split: { url: settings.url, side: options.side, size: options.size } }
         : {}),
     });
-    await context.exposeBinding(BINDING, ({ page }, message: PageMessage) =>
-      terminal.receive(page, message),
+    await context.exposeBinding(BINDING, ({ page, frame }, message: PageMessage) =>
+      terminal.receive(page, frame, message),
     );
     await context.route(
       (url) => url.href === terminal.url,
@@ -296,8 +312,21 @@ export class TerminalSession implements Terminal {
           return route.fallback();
         }
         try {
-          const response = await route.fetch();
-          await route.fulfill({ response, headers: allowFrame(response.headers()) });
+          const response = await route.fetch({ maxRedirects: 0 });
+          const headers = response.headers();
+          if (response.status() >= 300 && response.status() < 400 && headers.location) {
+            // The next address of a redirect does not come to this route. A page that goes
+            // there does, and the frame then has the address of its page.
+            const target = new URL(headers.location, request.url()).href;
+            const cookies = headers['set-cookie'];
+            await route.fulfill({
+              contentType: 'text/html',
+              headers: cookies ? { 'set-cookie': cookies } : {},
+              body: `<script>location.replace(${JSON.stringify(target).replace(/</g, '\\u003c')})</script>`,
+            });
+            return;
+          }
+          await route.fulfill({ response, headers: allowFrame(headers) });
         } catch {
           await route.abort().catch(() => {});
         }
@@ -317,6 +346,10 @@ export class TerminalSession implements Terminal {
     this.early = framePerfect && this.source.live && !!this.settings.url;
     this.anchor = { real: performance.now(), clock: this.clock.now() };
     this.lastDue = this.anchor.clock;
+    this.events.push({ t: this.anchor.clock, type: 'm', data: START_MARKER });
+    if (this.source instanceof ReplaySource) {
+      this.source.begin();
+    }
   }
 
   /**
@@ -369,8 +402,9 @@ export class TerminalSession implements Terminal {
     return warnings;
   }
 
-  private async receive(page: Page, message: PageMessage): Promise<void> {
-    if (page !== this.page) {
+  private async receive(page: Page, frame: Frame, message: PageMessage): Promise<void> {
+    // The binding is in all frames of all pages: only the terminal page can use it.
+    if (page !== this.page || frame !== page.mainFrame()) {
       return;
     }
     if (message.type === 'data') {
@@ -379,6 +413,7 @@ export class TerminalSession implements Terminal {
     }
     const { cols, rows } = message;
     this.size = { cols, rows };
+    this.load = message.id;
     try {
       if (this.started) {
         this.source.resize(cols, rows);
@@ -419,6 +454,8 @@ export class TerminalSession implements Terminal {
     const due = Math.max(this.lastDue, this.anchor.clock + (performance.now() - this.anchor.real));
     this.lastDue = due;
     this.queue.push({ due, chunk });
+    this.queued += chunk.length;
+    this.throttle();
     void this.drain();
   }
 
@@ -427,13 +464,22 @@ export class TerminalSession implements Terminal {
       return;
     }
     this.draining = true;
-    while (this.queue.length > 0) {
-      await this.clock.sleep(this.queue[0].due - this.clock.now());
-      while (this.queue.length > 0 && this.queue[0].due <= this.clock.now()) {
-        this.show(this.queue.shift()!.chunk);
+    try {
+      while (this.queue.length > 0) {
+        await this.clock.sleep(this.queue[0].due - this.clock.now());
+        while (this.queue.length > 0 && this.queue[0].due <= this.clock.now()) {
+          const { chunk } = this.queue.shift()!;
+          this.queued -= chunk.length;
+          this.show(chunk);
+        }
       }
+    } catch {
+      // The clock stopped with the recording: the call that waits for it has the error.
+      this.queue = [];
+      this.queued = 0;
+    } finally {
+      this.draining = false;
     }
-    this.draining = false;
   }
 
   private show(chunk: string): void {
@@ -441,7 +487,23 @@ export class TerminalSession implements Terminal {
     this.events.push({ t: this.lastOutput, type: 'o', data: chunk });
     this.history += chunk;
     this.pending += chunk;
+    this.throttle();
     void this.flush();
+  }
+
+  /**
+   * Stops a program that writes faster than the terminal shows, until the terminal has
+   * shown most of its output.
+   */
+  private throttle(): void {
+    const waiting = this.pending.length + this.queued;
+    if (!this.throttled && waiting > HIGH_WATER) {
+      this.throttled = true;
+      this.source.pause();
+    } else if (this.throttled && waiting < LOW_WATER) {
+      this.throttled = false;
+      this.source.resume();
+    }
   }
 
   /**
@@ -454,14 +516,15 @@ export class TerminalSession implements Terminal {
     this.flushing = true;
     while (this.pending && this.attached && this.page) {
       const data = this.pending;
-      const { generation } = this;
+      const { generation, load } = this;
       this.pending = '';
       const written = await this.page
-        .evaluate(writeOutput, { api: PAGE_API, data })
+        .evaluate(writeOutput, { api: PAGE_API, id: load, data })
         .catch(() => false);
       if (!written && generation === this.generation) {
         this.attached = false;
       }
+      this.throttle();
     }
     this.flushing = false;
   }
@@ -484,8 +547,12 @@ export class TerminalSession implements Terminal {
     final: boolean,
     check: (last: boolean) => Promise<T | undefined> | T | undefined,
   ): Promise<T> {
-    const timeout = options?.timeout ?? this.settings.timeout * this.timeoutScale;
-    const end = performance.now() + timeout;
+    // The output of a replay, and of a paced program, comes in record time: their time
+    // limit is in record time too, so that a slow page clock does not end the wait.
+    const record = this.paced || !this.source.live;
+    const now = record ? () => this.clock.now() : () => performance.now();
+    const timeout = options?.timeout ?? this.settings.timeout * (record ? 1 : this.timeoutScale);
+    const end = now() + timeout;
     for (;;) {
       // Read the state first: output that came before the check is then on the screen.
       const last = this.exit !== undefined && !this.busy;
@@ -494,7 +561,7 @@ export class TerminalSession implements Terminal {
         return value;
       }
       const stopped = final && last;
-      if (stopped || performance.now() > end) {
+      if (stopped || now() > end) {
         throw new Error(
           `The terminal did not ${what}${stopped ? '' : ` within ${timeout} ms`}.\n` +
             (await this.state()),
@@ -510,7 +577,12 @@ export class TerminalSession implements Terminal {
   private async state(): Promise<string> {
     const lines: string[] = [];
     const { source } = this;
-    if (source instanceof ReplaySource && source.waiting !== undefined) {
+    if (source instanceof ReplaySource && source.held) {
+      lines.push(
+        'The terminal recording has no start marker, so it starts with the video: do not ' +
+          'wait for the terminal in setup.',
+      );
+    } else if (source instanceof ReplaySource && source.waiting !== undefined) {
       lines.push(
         `The terminal recording waits for the input ${JSON.stringify(source.waiting)}: ` +
           `the script must give this input first.`,

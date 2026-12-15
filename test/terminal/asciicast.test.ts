@@ -20,6 +20,7 @@ describe('parseCast', () => {
       events: [
         { t: 500, type: 'o', data: '$ ' },
         { t: 1250, type: 'i', data: 'l' },
+        { t: 1300, type: 'm', data: 'a marker' },
         { t: 2000, type: 'o', data: 'l' },
       ],
     });

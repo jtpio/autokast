@@ -465,8 +465,9 @@ export interface TerminalTheme {
 
 export interface TerminalOptions {
   /**
-   * The program to run. A string runs through the shell; a list is the program and its
-   * arguments. Default: the shell of the user. Needs the `node-pty` package.
+   * The program to run. A string runs through the system shell (`/bin/sh`, or `cmd.exe` on
+   * Windows); a list is the program and its arguments. Default: the shell of the user.
+   * Needs the `node-pty` package.
    */
   command?: string | string[];
   /**

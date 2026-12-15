@@ -14,6 +14,9 @@ A program needs one more package. A replay of a saved session does not.
 npm install --save-dev node-pty
 ```
 
+On Linux, `node-pty` builds from source and needs a compiler. Where that is not possible,
+install `@lydell/node-pty`, which has prebuilt binaries: autokast uses it too.
+
 ## Script
 
 ```ts
@@ -48,8 +51,8 @@ export default defineScreencast({
 });
 ```
 
-- `terminal.command` is a list (the program and its arguments) or a string for the shell.
-  Without it, the shell of the user starts, with the prompt and the configuration of the
+- `terminal.command` is a list (the program and its arguments) or a string for the system
+  shell (`/bin/sh`, or `cmd.exe` on Windows). Without it, the shell of the user starts, with the prompt and the configuration of the
   user: for a clean prompt, use the command and the `PS1` of the example.
 - The program gets the environment of the recording plus `terminal.env`. Do not show a
   secret: a program that prints its environment prints it in the video.
@@ -73,7 +76,9 @@ waits:
 | `terminal.text()`                        | The text on the screen now.                                                                                                                                                              |
 
 All waits take `{ timeout }`. The default is the `timeout` of the script (10 s): give a long
-timeout to a wait for a slow program. A wait that fails shows the last rows of the screen.
+timeout to a wait for a slow program. For a replay, the time limit is in the time of the
+video, so a slow `frame-perfect` recording does not end the wait. A wait that fails shows the
+last rows of the screen.
 
 Rules:
 
@@ -120,6 +125,8 @@ export default defineScreencast({
   `cast.spotlight`.
 - The page has the same origin as its URL, so logins and cookies work. A page that refuses
   to be in a frame is also shown.
+- Record only a page that you trust beside a program. The terminal page has the origin of
+  that page, so the scripts of that page can send input to the program.
 - Each pane has half of the viewport by default. Make sure that the app is usable at that
   width, or change `terminal.size` and `terminal.side`.
 
@@ -159,7 +166,8 @@ await cast.speed(3, async () => {
 Each recording saves the session of the terminal as `.autokast/<name>/terminal.cast`, an
 asciicast file. `terminal.replay` plays a file in the place of the program. The output comes
 at its recorded times. At each key of the recording, the replay waits for the key of the
-script, so the same script records and replays.
+script, so the same script records and replays. The file has a marker at the start of the
+video: the output before it plays while `setup` runs, and the rest starts with the video.
 
 ```sh
 npx autokast record agent.ts --no-render             # a real session
@@ -176,8 +184,9 @@ npx autokast record agent.ts --set terminal.replay=agent.cast --set capture.mode
   program with effects on a page live.
 - A replay uses the columns and rows of the file, and selects the font size that shows them
   all. Keep the viewport and the `terminal` options of the recording.
-- A file of `asciinema rec` plays too. It has keys only when recorded with `--stdin`: for a
-  file without keys, do not type in the script.
+- A file of `asciinema rec` plays too. It has no start marker, so it starts with the video:
+  do not wait for the terminal in `setup`. It has keys only when recorded with `--stdin`:
+  for a file without keys, do not type in the script.
 
 ## Capture mode
 
@@ -208,11 +217,13 @@ npx autokast record agent.ts --set terminal.replay=agent.cast --set capture.mode
 
 | Symptom                                                                        | Fix                                                                                                      |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `needs the node-pty package`                                                   | `npm install --save-dev node-pty`. A build tool chain is necessary where no prebuilt binary exists.      |
-| `The terminal did not become idle`                                             | The program blinks or animates. Wait for a text, or use `terminal.waitFor({ text, idle })`.              |
+| `needs the node-pty package`                                                   | `npm install --save-dev node-pty`.                                                                       |
+| `The node-pty package ... did not load`                                        | Its build failed. Install it again with a compiler, or install `@lydell/node-pty`.                       |
+| `The terminal did not stay without output`                                     | The program blinks or animates. Wait for a text, or use `terminal.waitFor({ text, idle })`.              |
 | The first keys do not arrive                                                   | The program was not ready. Wait for its first screen, then `terminal.waitForIdle()`, in `setup`.         |
 | Keys go to the page, not to the program                                        | A click moved the focus. Click `terminal.locator` or call `terminal.focus()`.                            |
-| `did not load beside the terminal`                                             | The server of the `url` does not run, or the URL is not `http` or `https`.                               |
+| `did not load beside the terminal`                                             | The server of the `url` does not run.                                                                    |
+| `has no start marker`                                                          | The file is not from autokast, so it starts with the video. Do not wait for the terminal in `setup`.     |
 | A locator of the page times out                                                | It comes from `cast.page`. Make it from `terminal.app`.                                                  |
 | Warning: `The input of the script was not the input of the terminal recording` | The script changed after the recording of the file. Record the program again, or restore the typed text. |
 | The text of the terminal is small                                              | Use a smaller viewport, a larger `terminal.fontSize`, or a zoom on `terminal.locator`.                   |

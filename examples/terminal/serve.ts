@@ -21,13 +21,17 @@ export function serve(root: string, port = 0): Promise<string> {
   let last = '';
   // A timer looks for the changes, because a file watcher keeps the process alive.
   setInterval(async () => {
-    const names = await readdir(root);
-    const stats = await Promise.all(names.map((name) => stat(path.join(root, name))));
-    const state = stats.map((item, i) => `${names[i]}:${item.mtimeMs}:${item.size}`).join('|');
-    if (last && state !== last) {
-      clients.forEach((client) => client.write('data: reload\n\n'));
+    try {
+      const names = await readdir(root);
+      const stats = await Promise.all(names.map((name) => stat(path.join(root, name))));
+      const state = stats.map((item, i) => `${names[i]}:${item.mtimeMs}:${item.size}`).join('|');
+      if (last && state !== last) {
+        clients.forEach((client) => client.write('data: reload\n\n'));
+      }
+      last = state;
+    } catch {
+      // A file went away between the two reads: the next look sees the new state.
     }
-    last = state;
   }, INTERVAL).unref();
 
   const server = createServer(async (request, response) => {
@@ -54,7 +58,7 @@ export function serve(root: string, port = 0): Promise<string> {
     }
   });
   return new Promise((resolve) => {
-    server.listen(port, () => {
+    server.listen(port, 'localhost', () => {
       server.unref();
       resolve(`http://localhost:${(server.address() as AddressInfo).port}`);
     });
