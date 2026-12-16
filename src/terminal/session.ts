@@ -184,8 +184,9 @@ export class TerminalSession implements Terminal {
   private exit?: number;
   private timeoutScale = 1;
   /**
-   * In frame-perfect mode, page time is slower than the real clock. The output of a live
-   * program then shows at the page time that keeps its real pace from the last input.
+   * In frame-perfect mode, page time is slower than the real clock when the page paints
+   * slowly, and the frame pump keeps it from going faster. The output of a live program
+   * then shows at the page time that keeps its real pace from the last input.
    */
   private paced = false;
   private early = false;
@@ -242,6 +243,13 @@ export class TerminalSession implements Terminal {
       (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: terminal.html }),
     );
     return terminal;
+  }
+
+  /**
+   * True for a program, which runs in real time. False for a replay.
+   */
+  get live(): boolean {
+    return this.source.live;
   }
 
   get locator(): Locator {

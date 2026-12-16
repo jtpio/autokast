@@ -42,6 +42,7 @@ export interface ProgramOptions {
 }
 
 interface Pty {
+  readonly pid: number;
   onData(listener: (data: string) => void): void;
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
   write(data: string | Buffer): void;
@@ -64,6 +65,11 @@ interface PtyModule {
     },
   ): Pty;
 }
+
+/**
+ * Time for a program to stop after the hangup signal, in milliseconds.
+ */
+const KILL_GRACE = 2000;
 
 const PTY_PACKAGES = ['node-pty', '@lydell/node-pty', '@homebridge/node-pty-prebuilt-multiarch'];
 
@@ -126,6 +132,7 @@ export class ProgramSource implements Source {
   private readonly options: ProgramOptions;
   private pty?: Pty;
   private exited = false;
+  private killer?: NodeJS.Timeout;
 
   constructor(options: ProgramOptions) {
     this.options = options;
@@ -151,6 +158,7 @@ export class ProgramSource implements Source {
     this.pty.onData(listeners.data);
     this.pty.onExit(({ exitCode, signal }) => {
       this.exited = true;
+      clearTimeout(this.killer);
       // A program that a signal stopped has the exit code that a shell gives it.
       listeners.exit(signal ? 128 + signal : exitCode);
     });
@@ -181,13 +189,27 @@ export class ProgramSource implements Source {
   }
 
   kill(): void {
-    if (!this.exited) {
+    const { pty } = this;
+    if (!pty || this.exited || this.killer) {
+      return;
+    }
+    try {
+      pty.kill();
+    } catch {
+      // The program is gone.
+    }
+    if (process.platform === 'win32') {
+      return;
+    }
+    // A program can ignore the hangup signal: it would run on and keep Node alive.
+    this.killer = setTimeout(() => {
       try {
-        this.pty?.kill();
+        // The program leads its process group: the programs that it started stop too.
+        process.kill(-pty.pid, 'SIGKILL');
       } catch {
         // The program is gone.
       }
-    }
+    }, KILL_GRACE);
   }
 }
 

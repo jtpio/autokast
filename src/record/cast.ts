@@ -1293,7 +1293,7 @@ export class Director implements Cast {
           { timeout },
         );
         const distance = Math.hypot(plan.dx, plan.dy);
-        if (distance < 1 && plan.inView) {
+        if (distance < 1 && plan.inView && !plan.inFrame) {
           return plan;
         }
         const stuck = plan.level === last.level && distance >= last.distance - 1;

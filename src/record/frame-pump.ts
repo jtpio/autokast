@@ -113,6 +113,11 @@ interface Waiter {
  */
 export class FramePump implements Capture {
   readonly frameMs: number;
+  /**
+   * Keeps page time from going faster than the real clock, for a recording that shows a
+   * program outside the page: that program runs in real time.
+   */
+  realtime = false;
   private readonly context: BrowserContext;
   private cdp: CDPSession;
   private readonly clocks = new Map<Page, PageClock>();
@@ -326,7 +331,12 @@ export class FramePump implements Capture {
   }
 
   private async run(): Promise<void> {
+    let last = -Infinity;
     while (this.running) {
+      if (this.realtime) {
+        await sleep(last + this.frameMs - performance.now());
+        last = performance.now();
+      }
       const next = this.next;
       if (next) {
         this.next = undefined;

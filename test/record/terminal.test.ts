@@ -216,6 +216,58 @@ describe('terminal', () => {
     );
   });
 
+  it('does not tell a live program idle between its outputs in frame-perfect mode', async () => {
+    let screen = '';
+    await record(
+      {
+        sessionDir: path.join(dir, 'idle'),
+        // Small frames, so that the page clock can go faster than the real clock.
+        viewport: { width: 640, height: 360 },
+        deviceScaleFactor: 1,
+        capture: { mode: 'frame-perfect' },
+        terminal: SHELL,
+        pacing: PACING,
+      },
+      async ({ terminal }) => {
+        // The pauses of the program are shorter than the idle time.
+        terminal.write(
+          'for i in 1 2 3 4 5 6; do echo tick-$i; sleep 0.3; done; echo end-$((40 + 2))\n',
+        );
+        await terminal.waitForIdle(600);
+        screen = await terminal.text();
+      },
+    );
+    assert.match(screen, /tick-6\nend-42\nready\$$/);
+  });
+
+  it('stops a program that ignores the hangup signal', async () => {
+    let pid = 0;
+    await record(
+      {
+        sessionDir: path.join(dir, 'stubborn'),
+        terminal: { command: "trap '' HUP; echo pid-$$-end; sleep 60" },
+        pacing: PACING,
+      },
+      async ({ terminal }) => {
+        await terminal.waitForText(/pid-\d+-end/);
+        pid = Number(/pid-(\d+)-end/.exec(await terminal.text())![1]);
+      },
+    );
+    assert.ok(pid > 0);
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 100 && alive(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(alive(), false);
+  });
+
   it('waits for the first of a text, an idle time and the stop of the program', async () => {
     const seen: string[] = [];
     const { session } = await record(
@@ -386,6 +438,32 @@ describe('terminal beside a page', () => {
     const clicks = session.events.flatMap((event) => (event.type === 'mouseDown' ? [event] : []));
     assert.equal(clicks.length, 2);
     assert.ok(clicks[0].x < 600 && clicks[1].x > 600, JSON.stringify(clicks));
+  });
+
+  it('scrolls to a target of the page that is not in view', async () => {
+    const tall = await serve({ '/': `<div style="height:1500px"></div>${APP}` });
+    let label = '';
+    try {
+      const { session } = await record(
+        {
+          url: tall.url,
+          sessionDir: path.join(dir, 'split-scroll'),
+          viewport: { width: 1000, height: 500 },
+          terminal: SHELL,
+          pacing: PACING,
+        },
+        async (cast) => {
+          const button = cast.terminal.app.locator('#add');
+          await cast.click(button);
+          label = await button.innerText();
+        },
+      );
+      assert.equal(label, 'Added');
+      const click = session.events.find((event) => event.type === 'mouseDown');
+      assert.ok(click && click.type === 'mouseDown' && click.x > 500 && click.y < 500);
+    } finally {
+      await tall.close();
+    }
   });
 
   it('gets the focus back without a click, and warns about frame-perfect mode', async () => {

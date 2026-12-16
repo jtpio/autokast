@@ -283,6 +283,7 @@ export async function record(
     let capture: Capture;
     let pace: Pace;
     if (pump) {
+      pump.realtime = terminal?.live ?? false;
       await pump.start();
       capture = pump;
       pace = new FramePerfectPace(pump);
