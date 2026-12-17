@@ -6,7 +6,13 @@ import * as prettier from 'prettier';
 import { serve } from '../examples/terminal/serve.ts';
 import { defineScreencast, recordScreencast, render } from '../src/index.ts';
 import { BACKGROUND_PRESETS } from '../src/render/background.ts';
-import type { Cast, Rect, RenderOptions, ScreencastDefinition } from '../src/index.ts';
+import type {
+  Cast,
+  Rect,
+  RenderOptions,
+  ScreencastDefinition,
+  TerminalOptions,
+} from '../src/index.ts';
 
 /**
  * Makes the menu of effects, a web page in `out/menu` with a clip for each effect, and the
@@ -84,6 +90,53 @@ async function palette(cast: Cast): Promise<void> {
   await cast.click(page.getByRole('option', { name: 'Go to Analytics' }));
   await cast.zoomOut();
   await cast.wait(1000);
+}
+
+type Side = NonNullable<TerminalOptions['side']>;
+
+/**
+ * A shell on one side of the demo app. Its command changes a file of the app, and the page
+ * loads again.
+ */
+function terminalScene(side: Side): ScreencastDefinition {
+  const wide = side === 'top' || side === 'bottom';
+  const start = {
+    left: { x: 380, y: 600 },
+    right: { x: 1150, y: 600 },
+    top: { x: 1040, y: 170 },
+    bottom: { x: 1040, y: 620 },
+  }[side];
+  return scene(
+    `terminal-${side}`,
+    'board',
+    async (cast) => {
+      const moved = cast.terminal.app.getByTestId('column-done').getByTestId('card-ORB-118');
+      await cast.wait(500);
+      await cast.type(`echo 'TASKS[0].status="done"' >> data.js`);
+      await cast.press('Enter');
+      await moved.waitFor();
+      await cast.spotlight(moved, { duration: 1800, wait: true });
+      await cast.wait(600);
+    },
+    {
+      url: `http://localhost:${LIVE_PORT}`,
+      terminal: {
+        command: ['bash', '--norc', '--noprofile'],
+        env: { PS1: '$ ' },
+        cwd: liveApp,
+        side,
+        // The demo app needs more than half of the width.
+        size: wide ? 0.32 : 0.4,
+        fontSize: wide ? 28 : 18,
+        theme: 'dark',
+      },
+      setup: async ({ terminal }) => {
+        await terminal!.waitForText('$');
+        await terminal!.app.getByTestId('card-ORB-118').waitFor();
+      },
+      cursor: { start },
+    },
+  );
 }
 
 const SCENES = {
@@ -192,37 +245,10 @@ const SCENES = {
     },
     { cursor: { start: { x: 900, y: 560 } } },
   ),
-  // A command of the shell changes a file of the app, and the page loads again.
-  terminal: scene(
-    'terminal',
-    'board',
-    async (cast) => {
-      const moved = cast.terminal.app.getByTestId('column-done').getByTestId('card-ORB-118');
-      await cast.wait(500);
-      await cast.type(`echo 'TASKS[0].status = "done"' >> data.js`);
-      await cast.press('Enter');
-      await moved.waitFor();
-      await cast.spotlight(moved, { duration: 1800, wait: true });
-      await cast.wait(600);
-    },
-    {
-      url: `http://localhost:${LIVE_PORT}`,
-      terminal: {
-        command: ['bash', '--norc', '--noprofile'],
-        env: { PS1: '$ ' },
-        cwd: liveApp,
-        side: 'bottom',
-        size: 0.32,
-        fontSize: 28,
-        theme: 'dark',
-      },
-      setup: async ({ terminal }) => {
-        await terminal!.waitForText('$');
-        await terminal!.app.getByTestId('card-ORB-118').waitFor();
-      },
-      cursor: { start: { x: 1040, y: 620 } },
-    },
-  ),
+  'terminal-left': terminalScene('left'),
+  'terminal-right': terminalScene('right'),
+  'terminal-top': terminalScene('top'),
+  'terminal-bottom': terminalScene('bottom'),
 } satisfies Record<string, ScreencastDefinition>;
 
 type SceneName = keyof typeof SCENES;
@@ -565,25 +591,37 @@ const SECTIONS: Section[] = [
       'A terminal in the video, alone or beside the page. It runs a real program: a shell, your tests or a coding agent.',
     items: [
       {
-        name: 'Terminal beside the page',
-        text: 'The video shows a command and its effect on the app.',
-        options: ['terminal.command=bash'],
-        scene: 'terminal',
+        name: 'Terminal on the left',
+        text: 'The page and the terminal use the full height. This is the default.',
+        options: ['terminal.side=left'],
+        scene: 'terminal-left',
+      },
+      {
+        name: 'Terminal on the right',
+        text: 'The page and the terminal use the full height.',
+        options: ['terminal.side=right'],
+        scene: 'terminal-right',
+      },
+      {
+        name: 'Terminal at the top',
+        text: 'The page and the terminal use the full width.',
+        options: ['terminal.side=top'],
+        scene: 'terminal-top',
+      },
+      {
+        name: 'Terminal at the bottom',
+        text: 'The page and the terminal use the full width.',
+        options: ['terminal.side=bottom'],
+        scene: 'terminal-bottom',
       },
     ],
     more: [
       [
-        'Terminal on the left',
-        'The terminal is left of the page. This is the default.',
-        ['terminal.side=left'],
+        'Shell in the terminal',
+        'The terminal runs a shell. This is the default.',
+        ['terminal.command=bash'],
       ],
-      ['Terminal on the right', 'The terminal is right of the page.', ['terminal.side=right']],
-      ['Terminal at the top', 'The terminal is above the page.', ['terminal.side=top']],
-      [
-        'Terminal at the bottom',
-        'The terminal is below the page, as in the clip.',
-        ['terminal.side=bottom'],
-      ],
+      ['Agent in the terminal', 'The terminal runs a coding agent.', ['terminal.command=claude']],
       [
         'Terminal replay',
         'The terminal plays a saved recording. The program does not run again.',
@@ -699,14 +737,18 @@ ${lines.join('\n')}
 `;
 }
 
+let live = false;
+
 /**
- * Serves a new copy of the demo app with live reload, for the terminal scene: its command
- * changes a file of the app.
+ * Puts back the files of the live copy of the demo app, and serves the copy with live
+ * reload. The command of a terminal scene changes a file of this copy.
  */
-async function startLiveApp(): Promise<void> {
-  await rm(liveApp, { recursive: true, force: true });
+async function resetLiveApp(): Promise<void> {
   await cp(path.join(root, 'examples', 'demo-app'), liveApp, { recursive: true });
-  await serve(liveApp, LIVE_PORT);
+  if (!live) {
+    await serve(liveApp, LIVE_PORT);
+    live = true;
+  }
 }
 
 function startServer(): Promise<() => void> {
@@ -748,7 +790,7 @@ if (withClips && !args.includes('--no-record')) {
   try {
     for (const name of scenes) {
       console.log(`Recording ${name}`);
-      if (name === 'terminal') await startLiveApp();
+      if (name.startsWith('terminal-')) await resetLiveApp();
       await recordScreencast(SCENES[name]);
     }
   } finally {
