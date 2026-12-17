@@ -1,4 +1,4 @@
-import type { BrowserContextOptions, LaunchOptions, Locator, Page } from 'playwright';
+import type { BrowserContextOptions, FrameLocator, LaunchOptions, Locator, Page } from 'playwright';
 
 /**
  * A point in viewport CSS pixels, origin at the top-left corner.
@@ -424,9 +424,183 @@ export interface RecordOptions {
    */
   seed?: number;
   /**
+   * Shows a terminal that runs a program. Without `url`, the terminal fills the page. With
+   * `url`, the page of the URL shows beside the terminal. The script gets the terminal as
+   * `cast.terminal`.
+   */
+  terminal?: TerminalOptions;
+  /**
    * Render options stored in the session as its defaults.
    */
   render?: RenderOptions;
+}
+
+/**
+ * Colors of a terminal, as CSS colors: the background, the text, the cursor, the selection
+ * and the 16 ANSI colors.
+ */
+export interface TerminalTheme {
+  background?: string;
+  foreground?: string;
+  cursor?: string;
+  cursorAccent?: string;
+  selectionBackground?: string;
+  black?: string;
+  red?: string;
+  green?: string;
+  yellow?: string;
+  blue?: string;
+  magenta?: string;
+  cyan?: string;
+  white?: string;
+  brightBlack?: string;
+  brightRed?: string;
+  brightGreen?: string;
+  brightYellow?: string;
+  brightBlue?: string;
+  brightMagenta?: string;
+  brightCyan?: string;
+  brightWhite?: string;
+}
+
+export interface TerminalOptions {
+  /**
+   * The program to run. A string runs through the system shell (`/bin/sh`, or `cmd.exe` on
+   * Windows); a list is the program and its arguments. Default: the shell of the user.
+   * Needs the `node-pty` package.
+   */
+  command?: string | string[];
+  /**
+   * Working directory of the program. Default: the working directory of the recording.
+   */
+  cwd?: string;
+  /**
+   * Environment variables for the program, added to those of the recording. `undefined`
+   * removes a variable.
+   */
+  env?: Record<string, string | undefined>;
+  /**
+   * An asciicast file to play in the place of a program, such as the `terminal.cast` of
+   * an earlier recording. The output shows at its recorded times, and at each input of the
+   * recording it waits for the input of the script: the script of the recording plays it.
+   */
+  replay?: string;
+  /**
+   * With `url`: the side of the terminal. The page of the URL has the other side.
+   * Default: `left`.
+   */
+  side?: 'left' | 'right' | 'top' | 'bottom';
+  /**
+   * With `url`: the part of the viewport for the terminal, from 0.1 to 0.9. Default: 0.5.
+   */
+  size?: number;
+  /**
+   * Font size in CSS pixels. Default: 14. A replay selects the largest size that shows
+   * all the columns and rows of the recording.
+   */
+  fontSize?: number;
+  fontFamily?: string;
+  /**
+   * Height of a row as a multiple of the natural height of the font. Default: 1.
+   */
+  lineHeight?: number;
+  /**
+   * Space around the text, in CSS pixels. Default: 12.
+   */
+  padding?: number;
+  /**
+   * Colors: `dark`, `light`, or an object with the colors to change. Default: the
+   * `colorScheme` of the script, or `dark`.
+   */
+  theme?: 'dark' | 'light' | TerminalTheme;
+}
+
+export interface TerminalWaitOptions {
+  /**
+   * Time limit in milliseconds. Default: the `timeout` of the script.
+   */
+  timeout?: number;
+}
+
+/**
+ * What `terminal.waitFor` waits for: the first of these that comes.
+ */
+export interface TerminalEvents {
+  /**
+   * A text on the screen.
+   */
+  text?: string | RegExp;
+  /**
+   * No output of the program for this time, in milliseconds.
+   */
+  idle?: number;
+  /**
+   * The program stops.
+   */
+  exit?: boolean;
+}
+
+export interface TerminalFindOptions extends TerminalWaitOptions {
+  /**
+   * Gives the last match on the screen, not the first one.
+   */
+  last?: boolean;
+}
+
+/**
+ * The terminal of a script with the `terminal` option. Type and press keys with the Cast
+ * calls: the terminal has the keyboard focus when the recording starts.
+ */
+export interface Terminal {
+  /**
+   * The pane of the terminal: a target for `cast.click`, `cast.zoomTo` and `cast.spotlight`.
+   */
+  readonly locator: Locator;
+  /**
+   * The page beside the terminal, when the script has a `url`. Make the targets in that
+   * page from it: `terminal.app.getByRole('button')`.
+   */
+  readonly app: FrameLocator;
+  /**
+   * The text on the screen of the terminal now, one line for each row, without the spaces
+   * at the end of a row.
+   */
+  text(): Promise<string>;
+  /**
+   * Waits until the screen shows a text. A regular expression gets the text of the full
+   * screen, as `text()` gives it.
+   */
+  waitForText(pattern: string | RegExp, options?: TerminalWaitOptions): Promise<void>;
+  /**
+   * Waits until the program gives no output for `ms` (default: 1000). Use it to wait for
+   * a program that shows activity while it works, such as an agent. A program that blinks
+   * or animates while it waits for the user is never idle: wait for a text then.
+   */
+  waitForIdle(ms?: number, options?: TerminalWaitOptions): Promise<void>;
+  /**
+   * Waits until the program stops. Resolves with its exit code.
+   */
+  waitForExit(options?: TerminalWaitOptions): Promise<number>;
+  /**
+   * Waits for the first of a text, an idle time and the stop of the program, and resolves
+   * with its name. Use it for a program that can stop to ask a question while it works:
+   * `waitFor({ text: 'Proceed?', idle: 2000 })`.
+   */
+  waitFor(events: TerminalEvents, options?: TerminalWaitOptions): Promise<'text' | 'idle' | 'exit'>;
+  /**
+   * Waits for a text on the screen and gives its rectangle: a target for `cast.zoomTo`,
+   * `cast.spotlight` or `cast.underline`. The text must be in one row: a regular
+   * expression gets one row at a time.
+   */
+  find(pattern: string | RegExp, options?: TerminalFindOptions): Promise<Rect>;
+  /**
+   * Sends input to the program without keys in the video.
+   */
+  write(data: string): void;
+  /**
+   * Gives the keyboard focus to the terminal without a click.
+   */
+  focus(): Promise<void>;
 }
 
 /*
@@ -733,6 +907,11 @@ export interface Cast {
   caption(text: string, options?: CaptionOptions): Promise<void>;
   spotlight(target: Target, options?: SpotlightOptions): Promise<void>;
   marker(label: string): void;
+
+  /**
+   * The terminal of the `terminal` option. Without that option, reading it is an error.
+   */
+  readonly terminal: Terminal;
 }
 
 /*
@@ -1130,6 +1309,10 @@ export interface RenderResult {
 export interface RecordedSession {
   dir: string;
   session: Session;
+  /**
+   * Problems of the recording that did not stop it.
+   */
+  warnings: string[];
   render(options?: RenderOptions): Promise<RenderResult>;
 }
 
@@ -1138,6 +1321,10 @@ export interface RecordedSession {
  */
 export interface SetupContext {
   page: Page;
+  /**
+   * The terminal of the `terminal` option.
+   */
+  terminal?: Terminal;
 }
 
 /**

@@ -1,6 +1,6 @@
 ---
 name: autokast
-description: Record polished, Screen Studio-style screencasts of web apps with the autokast library (smooth cursor, click effects, eased zooms, framed window). Use when asked to record a screencast, demo video, GIF or feature showcase of a web app or any site that opens in a browser.
+description: Record polished, Screen Studio-style screencasts of web apps with the autokast library (smooth cursor, click effects, eased zooms, framed window). It also records a real terminal that runs a shell, a command-line tool or a coding agent, alone or beside a web app. Use when asked to record a screencast, demo video, GIF or feature showcase of a web app, of any site that opens in a browser, or of a program in a terminal.
 ---
 
 # autokast
@@ -129,6 +129,11 @@ the README.
 `cast.page` is the Playwright page. Use it to wait and to read state
 (`await page.getByText('Done').waitFor()`). Never click, type or scroll through
 `cast.page` inside `run`: the page would change but the cursor in the video would not move.
+
+`cast.terminal` is the terminal of a script with the `terminal` option. That option shows a
+real terminal that runs a program, alone or beside the page of the `url`. Before you record a
+shell, a command-line tool or a coding agent, read
+[reference/terminal.md](reference/terminal.md).
 
 ## Direction
 
@@ -458,6 +463,9 @@ Rules for `frame-perfect`:
 
 - [reference/jupyterlab.md](reference/jupyterlab.md): server setup and known problems of
   JupyterLab, Notebook and JupyterLite. Read it only for these apps.
+- [reference/terminal.md](reference/terminal.md): how to record a program in a terminal,
+  alone or beside a web app: the waits, a coding agent, and the replay of a saved session.
+  Read it when the video shows a terminal.
 - [reference/menu.md](reference/menu.md): the names of the effects in the screencast menu,
   with their options. Users ask for effects with these names, for example "camera follows the
   cursor" or "steady cursor", or paste a prompt that the menu writes. Read it when the user

@@ -6,6 +6,7 @@ import { render } from '../render/index.ts';
 import { loadNarration, narrationLines, savedLines } from '../render/narration.ts';
 import { VOICE_DIR, type Speech } from '../render/voice.ts';
 import { loadSession, saveSession, SESSION_FILE } from '../session.ts';
+import { TERMINAL_CAST, TerminalSession } from '../terminal/session.ts';
 import type {
   Cast,
   RecordedSession,
@@ -209,6 +210,7 @@ export async function record(
   await prepareSessionDir(dir);
   const browser = await launch(opts);
   let pump: FramePump | undefined;
+  let terminal: TerminalSession | undefined;
   try {
     const context = await browser.newContext({
       ...opts.browser.contextOptions,
@@ -247,7 +249,15 @@ export async function record(
       }
     }
 
-    if (opts.url) {
+    if (opts.terminal) {
+      try {
+        const { url, timeout } = opts;
+        terminal = await TerminalSession.create(context, opts.terminal, { url, timeout });
+        await terminal.open(page);
+      } catch (error) {
+        throw await failure(page, dir, 'Could not open the terminal before the recording', error);
+      }
+    } else if (opts.url) {
       try {
         await page.goto(opts.url);
       } catch (error) {
@@ -256,7 +266,7 @@ export async function record(
     }
     if (setup) {
       try {
-        await setup({ page });
+        await setup({ page, ...(terminal ? { terminal } : {}) });
       } catch (error) {
         throw await failure(page, dir, 'The setup function failed (before the recording)', error);
       }
@@ -273,6 +283,7 @@ export async function record(
     let capture: Capture;
     let pace: Pace;
     if (pump) {
+      pump.realtime = terminal?.live ?? false;
       await pump.start();
       capture = pump;
       pace = new FramePerfectPace(pump);
@@ -289,6 +300,7 @@ export async function record(
       capture = screencast;
       pace = new RealtimePace(clock, () => screencast.refresh());
     }
+    terminal?.follow(pace, framePerfect);
     const timeline = new Timeline(pace);
     timeline.sample(opts.cursor.start, 0);
     timeline.push({ type: 'cursorStyle', t: 0, style: cursorStyle.style });
@@ -305,7 +317,15 @@ export async function record(
       },
     });
 
-    const director = new Director({ tabs, options: opts, timeline, pace, cursorStyle, speech });
+    const director = new Director({
+      tabs,
+      options: opts,
+      timeline,
+      pace,
+      cursorStyle,
+      speech,
+      terminal,
+    });
     let failed: Error | undefined;
     try {
       await pace.sleep(opts.pacing.startDelay);
@@ -341,6 +361,8 @@ export async function record(
         throw error;
       }
     }
+    terminal?.close();
+    await terminal?.save(path.join(dir, TERMINAL_CAST));
     await browser.close();
 
     const session: Session = {
@@ -356,15 +378,23 @@ export async function record(
         capture.frames.map((frame) => ({ ...frame, t: Math.min(frame.t, duration) })).sort(byTime),
       ),
       cursor: roundDeep([...timeline.cursor].sort(byTime)),
-      events: roundDeep([...timeline.events].sort(byTime)),
+      events: roundDeep(
+        timeline.events.map((event) => terminal?.shown(event) ?? event).sort(byTime),
+      ),
       ...(opts.render ? { render: opts.render } : {}),
     };
     await saveSession(dir, session);
     if (failed) {
       throw failed;
     }
-    return { dir, session, render: (renderOptions) => render(dir, renderOptions) };
+    return {
+      dir,
+      session,
+      warnings: terminal?.warnings ?? [],
+      render: (renderOptions) => render(dir, renderOptions),
+    };
   } finally {
+    terminal?.close();
     await pump?.stop().catch(() => {});
     await browser.close().catch(() => {});
   }

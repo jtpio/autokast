@@ -12,6 +12,7 @@ const read = (...parts: string[]) => readFile(path.join(root, ...parts), 'utf8')
 const readme = await read('README.md');
 const skill = await read('skills', 'autokast', 'SKILL.md');
 const menu = await read('skills', 'autokast', 'reference', 'menu.md');
+const terminal = await read('skills', 'autokast', 'reference', 'terminal.md');
 const types = await read('src', 'types.ts');
 const help = execFileSync(process.execPath, [path.join(root, 'src', 'cli.ts'), '--help'], {
   encoding: 'utf8',
@@ -51,6 +52,17 @@ const CALLS = Array.from(
   (match) => match[1],
 );
 
+/**
+ * Members of the `Terminal` interface, as `terminal.find`: calls, not options.
+ */
+const TERMINAL = Array.from(
+  types
+    .slice(types.indexOf('export interface Terminal {'))
+    .split('\n}\n')[0]
+    .matchAll(/^ {2}(?:readonly )?(\w+)[(:]/gm),
+  (match) => `terminal.${match[1]}`,
+);
+
 function codeSpans(text: string): string[] {
   return Array.from(text.matchAll(/`([^`\n]+)`/g), (match) => match[1]);
 }
@@ -64,7 +76,20 @@ function flags(text: string): string[] {
  */
 function namedOptions(text: string): string[] {
   const pattern = new RegExp(`\\b(?:${GROUPS.join('|')})(?:\\.[A-Za-z]+)+`, 'g');
-  return [...new Set(text.match(pattern))];
+  const call = (name: string) => TERMINAL.some((item) => `${name}.`.startsWith(`${item}.`));
+  const file = (name: string) => name.endsWith('.md');
+  return [...new Set(text.match(pattern))].filter((name) => !call(name) && !file(name));
+}
+
+/**
+ * Members of `cast.terminal` that `text` does not show in a code span, as `terminal.find`
+ * or `terminal.find(...)`.
+ */
+function missingTerminal(text: string): string[] {
+  return missing(
+    TERMINAL,
+    codeSpans(text).map((span) => span.split('(')[0]),
+  );
 }
 
 /**
@@ -84,12 +109,14 @@ test('the test finds the options, the flags and the calls', () => {
   assert.ok(OPTIONS.includes('capture.mode') && OPTIONS.includes('cursor.click.type'));
   assert.ok(flags(help).includes('--tile-width'));
   assert.ok(CALLS.includes('moveTo') && CALLS.includes('cut') && CALLS.includes('marker'));
+  assert.ok(TERMINAL.includes('terminal.waitForText') && TERMINAL.includes('terminal.app'));
 });
 
 test('the README has each option, flag and call', () => {
   assert.deepEqual(missing(OPTIONS, codeSpans(readme)), [], 'options');
   assert.deepEqual(missing(flags(help), flags(readme)), [], 'flags');
   assert.deepEqual(missingCalls(readme), [], 'calls');
+  assert.deepEqual(missingTerminal(readme), [], 'terminal');
 });
 
 test('the skill has each call', () => {
@@ -102,7 +129,17 @@ test('the skill names only options, flags and calls that exist', () => {
   const cli = skill.replace(/^npm .*$/gm, '');
   assert.deepEqual(missing(flags(cli), flags(help)), [], 'flags');
   const calls = Array.from(skill.matchAll(/\bcast\.(\w+)/g), (match) => match[1]);
-  assert.deepEqual(missing(calls, [...CALLS, 'page', 'viewport', 'tabs']), [], 'calls');
+  assert.deepEqual(missing(calls, [...CALLS, 'page', 'viewport', 'tabs', 'terminal']), [], 'calls');
+});
+
+test('the terminal reference has each call, and names only options and calls that exist', () => {
+  assert.deepEqual(missingTerminal(terminal), [], 'terminal');
+  assert.deepEqual(missing(namedOptions(terminal), codeSpans(readme)), [], 'options');
+  // Other lines have flags of other programs.
+  const cli = terminal.match(/^npx autokast .*$/gm)?.join('\n') ?? '';
+  assert.deepEqual(missing(flags(cli), flags(help)), [], 'flags');
+  const calls = Array.from(terminal.matchAll(/\bcast\.(\w+)/g), (match) => match[1]);
+  assert.deepEqual(missing(calls, [...CALLS, 'page', 'terminal']), [], 'calls');
 });
 
 test('the menu names only options, flags and calls that exist', () => {

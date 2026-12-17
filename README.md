@@ -160,6 +160,84 @@ Without the browser frame, these calls change the tab at once, with no click.
 A script can also have a `setup({ page })` function. It runs after the page opens and before
 the recording starts: use it to log in, to prepare data or to wait for the app.
 
+## Record a terminal
+
+The `terminal` option shows a terminal in the page and runs a program in it: a shell, a
+command-line tool or a coding agent. It is the real program in a pseudo-terminal, so its
+colors, its full-screen interface and its keys are the same as in your terminal. With a `url`,
+the page of the URL shows beside the terminal: the video shows an agent and the app that it
+changes, side by side.
+
+![A coding agent in a terminal, beside the page that it changed](docs/images/terminal.jpg)
+
+To run a program, also install [`node-pty`](https://github.com/microsoft/node-pty):
+
+```sh
+npm install --save-dev node-pty
+```
+
+```ts
+import { defineScreencast } from 'autokast';
+
+export default defineScreencast({
+  name: 'dark-mode',
+  url: 'http://localhost:5173',
+  terminal: { command: 'claude', cwd: '../my-app' },
+
+  async run(cast) {
+    const { terminal } = cast;
+    await cast.type('Add a dark mode toggle to the header.');
+    await cast.press('Enter');
+    // The agent works: play this part faster.
+    await cast.speed(3, () => terminal.waitForIdle(3000, { timeout: 180_000 }));
+    await cast.click(terminal.app.getByRole('button', { name: 'Dark mode' }));
+  },
+});
+```
+
+The terminal has the keyboard focus when the recording starts, so `type` and `press` go to the
+program. `cast.terminal` has the waits and the targets:
+
+| Call                               | Effect                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------ |
+| `terminal.waitForText(pattern)`    | Waits until the screen shows a text                                            |
+| `terminal.waitForIdle(ms)`         | Waits until the program gives no output for this time                          |
+| `terminal.waitForExit()`           | Waits until the program stops, and gives its exit code                         |
+| `terminal.waitFor({ text, idle })` | Waits for the first of a text, an idle time and the stop, and gives its name   |
+| `terminal.find(pattern)`           | Gives the rectangle of a text: a target for `zoomTo`, `spotlight`, `underline` |
+| `terminal.text()`                  | Gives the text on the screen                                                   |
+| `terminal.write(data)`             | Sends input to the program without keys in the video                           |
+| `terminal.focus()`                 | Gives the keyboard focus to the terminal without a click                       |
+| `terminal.locator`, `terminal.app` | The pane of the terminal, and the page beside it                               |
+
+A wait is a step of the recording, so `cut(fn)` removes it and `speed(rate, fn)` plays it
+faster. The page beside the terminal is in a frame: make its targets from `terminal.app`, as
+in `terminal.app.getByRole('button')`, and do not use `goto`.
+
+Wait for the program in `setup({ terminal })`, so that the video starts when the program is
+ready. A program that blinks while it waits for an answer is never idle: wait for the text of
+its question, or use `terminal.waitFor`.
+[`examples/terminal-agent.ts`](examples/terminal-agent.ts) does this for a coding agent.
+
+Each recording saves the session of the terminal as `terminal.cast` in the session directory.
+It is an [asciicast](https://docs.asciinema.org/manual/asciicast/v2/) file, so `asciinema play`
+shows it too. `terminal.replay` plays such a file in the place of the program: the output comes
+at its recorded times, and the same script gives the keys. Thus you run an agent one time,
+then record the video again as often as necessary, with other effects or in `frame-perfect`
+mode:
+
+```sh
+cp .autokast/dark-mode/terminal.cast dark-mode.cast
+npx autokast record dark-mode.ts --set terminal.replay=dark-mode.cast
+```
+
+A replay shows the terminal only: the page beside it does not change, because no program
+runs. Record a live program in `realtime` mode. In `frame-perfect` mode, a program beside a
+page looks faster than it is.
+
+Record only a page that you trust beside a program: the terminal page has the origin of that
+page, so its scripts can send input to the program.
+
 ## Features
 
 | Camera                                                                           | Overlays                                                              | Blur                                                                              |
@@ -192,6 +270,8 @@ the recording starts: use it to log in, to prepare data or to wait for the app.
   description. `--sounds` adds a sound to each click and each key.
 - **Frame-perfect capture.** `--set capture.mode=frame-perfect` controls the page clock, so
   page motion is exact at 60 fps on any machine. Use it for the final recording.
+- **Terminal.** The `terminal` option shows a real terminal that runs a program, alone or
+  beside a page: see [Record a terminal](#record-a-terminal).
 - **Made for agents.** `autokast inspect` prints the timeline and writes a contact sheet, so an
   agent can check a video that it cannot watch.
 
@@ -546,10 +626,17 @@ These options are at the top level of the script. A change needs a new recording
 | `pacing.afterType`                         | `120`              | Pause after `type` and `press`.                                                                                                                                                                                                                                                                                                                                |
 | `pacing.pressDuration`                     | `90`               | Time that the mouse button stays down for a click.                                                                                                                                                                                                                                                                                                             |
 | `scrollBehavior`                           | `smooth`           | How a target that is off screen comes into view before an action: `smooth` or `instant`.                                                                                                                                                                                                                                                                       |
+| `terminal.command`                         | the shell          | Shows a terminal that runs this program: see [Record a terminal](#record-a-terminal). A string runs through the system shell (`/bin/sh`, or `cmd.exe` on Windows), and a list is the program and its arguments. It needs the `node-pty` package.                                                                                                               |
+| `terminal.cwd`, `terminal.env`             | those of autokast  | Working directory of the program, and environment variables to add. A variable with the value `undefined` is removed.                                                                                                                                                                                                                                          |
+| `terminal.replay`                          | none               | An asciicast file to play in the place of a program, such as the `terminal.cast` of an earlier recording. It needs no `node-pty`.                                                                                                                                                                                                                              |
+| `terminal.side`, `terminal.size`           | `left`, `0.5`      | With `url`: the side of the terminal (`left`, `right`, `top` or `bottom`), and its part of the viewport, from 0.1 to 0.9.                                                                                                                                                                                                                                      |
+| `terminal.fontSize`, `terminal.fontFamily` | `14`, monospace    | Font of the terminal. A replay selects the largest font size that shows all the columns and rows of its file.                                                                                                                                                                                                                                                  |
+| `terminal.lineHeight`, `terminal.padding`  | `1`, `12`          | Height of a row, as a multiple of the height of the font, and space around the text in CSS pixels.                                                                                                                                                                                                                                                             |
+| `terminal.theme`                           | from `colorScheme` | `dark`, `light`, or an object with the colors to change: `background`, `foreground`, `cursor`, `selectionBackground` and the 16 ANSI colors, such as `red` and `brightRed`. The default is `dark` without a `colorScheme`.                                                                                                                                     |
 | `timeout`                                  | `10000`            | Time limit for one call.                                                                                                                                                                                                                                                                                                                                       |
 | `seed`                                     | from `name`        | Seed for the random variations of the cursor path and the typing rhythm. The same seed gives the same motion.                                                                                                                                                                                                                                                  |
 | `render`                                   | none               | The [render options](#render-options) of the script. The session keeps them as its defaults.                                                                                                                                                                                                                                                                   |
-| `setup`, `run`                             | none               | `setup({ page })` runs before the recording starts. `run(cast)` is the recording.                                                                                                                                                                                                                                                                              |
+| `setup`, `run`                             | none               | `setup({ page, terminal })` runs before the recording starts. `run(cast)` is the recording.                                                                                                                                                                                                                                                                    |
 
 The `cursor` option at the top level controls how the cursor moves. `render.cursor` controls
 how the cursor looks.
@@ -772,7 +859,9 @@ The types of all options are in [`src/types.ts`](src/types.ts). The skill in
 ## Examples
 
 The [`examples`](examples) directory has scripts for JupyterLab, JupyterLite and a demo app.
-Each script names the command that starts its server. The video at the top of this page is
+Each script names the command that starts its server. The `terminal-` scripts record a
+terminal: a shell alone, a shell beside a page, and a coding agent beside the page that it
+changes. The video at the top of this page is
 [`examples/jupyterlab-demo.ts`](examples/jupyterlab-demo.ts), and
 [`examples/jupyterlab-vertical.ts`](examples/jupyterlab-vertical.ts) is its vertical version.
 The videos of [Demos](#demos) are recordings of other scripts in this directory. The vertical
