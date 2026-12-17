@@ -3,6 +3,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from 'playwright';
 import * as prettier from 'prettier';
+import { serve } from '../examples/terminal/serve.ts';
 import { defineScreencast, recordScreencast, render } from '../src/index.ts';
 import { BACKGROUND_PRESETS } from '../src/render/background.ts';
 import type { Cast, Rect, RenderOptions, ScreencastDefinition } from '../src/index.ts';
@@ -22,6 +23,8 @@ const clips = path.join(site, 'clips');
 const MENU_URL = 'https://jtpio.github.io/autokast/';
 const PORT = 4174;
 const BASE = `http://localhost:${PORT}`;
+const LIVE_PORT = 4175;
+const liveApp = path.join(root, '.autokast', 'menu-app');
 const TILE = { width: 960, height: 540 };
 const FPS = 30;
 
@@ -188,6 +191,37 @@ const SCENES = {
       await cast.hover(cast.page.getByTestId('chart-bar-11'), { hold: 1200 });
     },
     { cursor: { start: { x: 900, y: 560 } } },
+  ),
+  // A command of the shell changes a file of the app, and the page loads again.
+  terminal: scene(
+    'terminal',
+    'board',
+    async (cast) => {
+      const moved = cast.terminal.app.getByTestId('column-done').getByTestId('card-ORB-118');
+      await cast.wait(500);
+      await cast.type(`echo 'TASKS[0].status = "done"' >> data.js`);
+      await cast.press('Enter');
+      await moved.waitFor();
+      await cast.spotlight(moved, { duration: 1800, wait: true });
+      await cast.wait(600);
+    },
+    {
+      url: `http://localhost:${LIVE_PORT}`,
+      terminal: {
+        command: ['bash', '--norc', '--noprofile'],
+        env: { PS1: '$ ' },
+        cwd: liveApp,
+        side: 'bottom',
+        size: 0.32,
+        fontSize: 28,
+        theme: 'dark',
+      },
+      setup: async ({ terminal }) => {
+        await terminal!.waitForText('$');
+        await terminal!.app.getByTestId('card-ORB-118').waitFor();
+      },
+      cursor: { start: { x: 1040, y: 620 } },
+    },
   ),
 } satisfies Record<string, ScreencastDefinition>;
 
@@ -526,6 +560,26 @@ const SECTIONS: Section[] = [
     ],
   },
   {
+    title: 'Terminal',
+    intro:
+      'A real terminal in the video, for a shell, a test run or a coding agent. The keys of the script go to the program. It needs the `node-pty` package.',
+    items: [
+      {
+        name: 'Terminal beside the page',
+        text: 'A program runs in a terminal beside the page. Here a command changes a file of the app, and the page shows the change.',
+        options: ['terminal.command=bash', 'terminal.side=bottom'],
+        scene: 'terminal',
+      },
+    ],
+    more: [
+      [
+        'Saved terminal session',
+        'The video plays an asciicast file, and the program does not run again.',
+        ['terminal.replay=demo.cast'],
+      ],
+    ],
+  },
+  {
     title: 'Video format',
     intro: 'The size, the format and the part of the video.',
     items: [],
@@ -624,12 +678,23 @@ gives the options of each name.
 An option such as \`zoom.follow=cursor\` is a render option: give it to \`--set\` of
 \`render\`, or put it in the \`render\` field of the script. \`record\` needs the prefix:
 \`--set render.zoom.follow=cursor\`. The recording options are \`cursor.human\`,
-\`cursor.speed\`, \`typing.delay\`, \`colorScheme\`, \`blur\` and \`capture.mode\`.
+\`cursor.speed\`, \`typing.delay\`, \`colorScheme\`, \`blur\`, \`capture.mode\` and the
+\`terminal\` options. Read [terminal.md](terminal.md) before a script with a terminal.
 
 | Name | Options |
 | --- | --- |
 ${lines.join('\n')}
 `;
+}
+
+/**
+ * Serves a new copy of the demo app with live reload, for the terminal scene: its command
+ * changes a file of the app.
+ */
+async function startLiveApp(): Promise<void> {
+  await rm(liveApp, { recursive: true, force: true });
+  await cp(path.join(root, 'examples', 'demo-app'), liveApp, { recursive: true });
+  await serve(liveApp, LIVE_PORT);
 }
 
 function startServer(): Promise<() => void> {
@@ -671,6 +736,7 @@ if (withClips && !args.includes('--no-record')) {
   try {
     for (const name of scenes) {
       console.log(`Recording ${name}`);
+      if (name === 'terminal') await startLiveApp();
       await recordScreencast(SCENES[name]);
     }
   } finally {

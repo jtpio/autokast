@@ -9,7 +9,8 @@ gives the options of each name.
 An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
 `render`, or put it in the `render` field of the script. `record` needs the prefix:
 `--set render.zoom.follow=cursor`. The recording options are `cursor.human`,
-`cursor.speed`, `typing.delay`, `colorScheme`, `blur` and `capture.mode`.
+`cursor.speed`, `typing.delay`, `colorScheme`, `blur`, `capture.mode` and the
+`terminal` options. Read [terminal.md](terminal.md) before a script with a terminal.
 
 | Name                         | Options                                                         |
 | ---------------------------- | --------------------------------------------------------------- |
@@ -55,6 +56,8 @@ An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
 | Dark app                     | `colorScheme=dark`                                              |
 | Gradient backdrop            | `background={"type":"gradient","colors":["#2b5876","#d98a6a"]}` |
 | More space around the window | `frame.padding=0.14`                                            |
+| Terminal beside the page     | `terminal.command=bash`, `terminal.side=bottom`                 |
+| Saved terminal session       | `terminal.replay=demo.cast`                                     |
 | A video for a phone          | `--vertical`                                                    |
 | A GIF                        | `-o demo.gif`                                                   |
 | A 4K video                   | `--size 3840x2160`, `--fps 30`                                  |
