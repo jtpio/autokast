@@ -562,7 +562,7 @@ const SECTIONS: Section[] = [
   {
     title: 'Terminal',
     intro:
-      'A real terminal in the video, for a shell, a test run or a coding agent. The keys of the script go to the program. It needs the `node-pty` package.',
+      'A real terminal in the video, for a shell, a test run or a coding agent. The script types the commands, as a person does. It needs the `node-pty` package.',
     items: [
       {
         name: 'Terminal beside the page',
