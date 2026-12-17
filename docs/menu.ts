@@ -617,12 +617,6 @@ const SECTIONS: Section[] = [
     ],
     more: [
       [
-        'Shell in the terminal',
-        'The terminal runs a shell. This is the default.',
-        ['terminal.command=bash'],
-      ],
-      ['Agent in the terminal', 'The terminal runs a coding agent.', ['terminal.command=claude']],
-      [
         'Terminal replay',
         'The terminal plays a saved recording. The program does not run again.',
         ['terminal.replay=demo.cast'],

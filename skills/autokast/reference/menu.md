@@ -60,8 +60,6 @@ An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
 | Terminal on the right        | `terminal.side=right`                                           |
 | Terminal at the top          | `terminal.side=top`                                             |
 | Terminal at the bottom       | `terminal.side=bottom`                                          |
-| Shell in the terminal        | `terminal.command=bash`                                         |
-| Agent in the terminal        | `terminal.command=claude`                                       |
 | Terminal replay              | `terminal.replay=demo.cast`                                     |
 | A video for a phone          | `--vertical`                                                    |
 | A GIF                        | `-o demo.gif`                                                   |
