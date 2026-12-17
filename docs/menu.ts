@@ -567,11 +567,23 @@ const SECTIONS: Section[] = [
       {
         name: 'Terminal beside the page',
         text: 'The video shows a command and its effect on the app.',
-        options: ['terminal.command=bash', 'terminal.side=bottom'],
+        options: ['terminal.command=bash'],
         scene: 'terminal',
       },
     ],
     more: [
+      [
+        'Terminal on the left',
+        'The terminal is left of the page. This is the default.',
+        ['terminal.side=left'],
+      ],
+      ['Terminal on the right', 'The terminal is right of the page.', ['terminal.side=right']],
+      ['Terminal at the top', 'The terminal is above the page.', ['terminal.side=top']],
+      [
+        'Terminal at the bottom',
+        'The terminal is below the page, as in the clip.',
+        ['terminal.side=bottom'],
+      ],
       [
         'Terminal replay',
         'The terminal plays a saved recording. The program does not run again.',
