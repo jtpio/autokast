@@ -562,19 +562,19 @@ const SECTIONS: Section[] = [
   {
     title: 'Terminal',
     intro:
-      'A real terminal in the video, for a shell, a test run or a coding agent. The script types the commands, as a person does. It needs the `node-pty` package.',
+      'A terminal in the video, alone or beside the page. It runs a real program: a shell, your tests or a coding agent.',
     items: [
       {
         name: 'Terminal beside the page',
-        text: 'A program runs in a terminal beside the page. Here a command changes a file of the app, and the page shows the change.',
+        text: 'The video shows a command and its effect on the app.',
         options: ['terminal.command=bash', 'terminal.side=bottom'],
         scene: 'terminal',
       },
     ],
     more: [
       [
-        'Saved terminal session',
-        'The video plays an asciicast file, and the program does not run again.',
+        'Terminal replay',
+        'The terminal plays a saved recording. The program does not run again.',
         ['terminal.replay=demo.cast'],
       ],
     ],

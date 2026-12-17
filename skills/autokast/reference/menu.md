@@ -57,7 +57,7 @@ An option such as `zoom.follow=cursor` is a render option: give it to `--set` of
 | Gradient backdrop            | `background={"type":"gradient","colors":["#2b5876","#d98a6a"]}` |
 | More space around the window | `frame.padding=0.14`                                            |
 | Terminal beside the page     | `terminal.command=bash`, `terminal.side=bottom`                 |
-| Saved terminal session       | `terminal.replay=demo.cast`                                     |
+| Terminal replay              | `terminal.replay=demo.cast`                                     |
 | A video for a phone          | `--vertical`                                                    |
 | A GIF                        | `-o demo.gif`                                                   |
 | A 4K video                   | `--size 3840x2160`, `--fps 30`                                  |
